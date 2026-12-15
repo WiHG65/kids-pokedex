@@ -1,11 +1,6 @@
 name: Android APK
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - index.html
-      - mobile/**
-      - .github/workflows/android.yml
 permissions:
   contents: write
 jobs:
