@@ -1,0 +1,12 @@
+{
+  "appId": "kr.family.pokedex",
+  "appName": "도후·민후 포켓몬도감",
+  "webDir": "www",
+  "server": {
+    "hostname": "wihg65.github.io",
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}
