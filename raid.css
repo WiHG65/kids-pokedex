@@ -4,3 +4,52 @@
 @media(max-width:650px) and (orientation:portrait){.raidBattle{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.raidBoss{grid-column:1/-1;grid-row:1;min-height:160px}.raidBoss>.raidArt{height:100px}.raidPlayer{padding:5px}.raidPlayerHead{grid-template-columns:44px minmax(0,1fr)}.raidKeys{grid-template-columns:repeat(auto-fit,minmax(29px,1fr))}.raidKeys .raidKey{min-height:37px}.raidRosterGrid{gap:6px}.raidRoster,.raidSetting,.raidCapture{padding:7px}.raidRosterList{grid-template-columns:repeat(auto-fill,minmax(82px,1fr))}.raidMon .raidArt{height:60px}}@media(prefers-reduced-motion:reduce){.raidHit>.raidArt,.raidShaking .raidAim{animation:none}}
 
 .raidBoss.raidCounter{animation:raidCounterPulse .55s ease-out}@keyframes raidCounterPulse{50%{box-shadow:inset 0 0 38px #ff8768;transform:scale(.99)}}
+
+/* Battle-only fixed height: keyboard is the only section that may scroll. */
+.familyRaid.raidBattleScreen{overflow:hidden;gap:clamp(4px,1vh,12px);padding:clamp(5px,1vh,16px)}
+.raidBattleScreen .raidTop{flex:none;min-height:0}
+.raidBattleScreen .raidTop button{min-height:clamp(30px,5vh,48px);padding:5px 10px}
+.raidBattleScreen .raidBattleContent{flex:1;min-height:0;overflow:hidden;gap:0}
+.raidBattleScreen .raidBattle{flex:1;min-height:0;overflow:hidden;grid-template-rows:minmax(0,1fr);gap:clamp(5px,1vw,12px)}
+.raidBattleScreen .raidPlayer{min-height:0;height:100%;overflow:hidden;padding:clamp(5px,1vh,14px);gap:clamp(3px,.7vh,9px);display:flex}
+.raidBattleScreen .raidPlayerHead{flex:none;grid-template-columns:clamp(38px,7vh,84px) minmax(0,1fr);font-size:clamp(12px,2vh,23px);line-height:1.15;gap:2px 5px}
+.raidBattleScreen .raidPlayerHead img{height:clamp(35px,7vh,84px)}
+.raidEnergy{display:flex;align-items:center;gap:6px;flex:none;min-height:0}
+.raidEnergy small{font-size:clamp(10px,1.5vh,17px);white-space:nowrap}.raidEnergy .raidMeter{flex:1;height:clamp(7px,1.5vh,14px)}
+.raidBattleScreen .raidQuestion{flex:none;min-height:0;padding:clamp(4px,.8vh,10px);gap:clamp(2px,.5vh,6px)}
+.raidQuestionTop{display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0;text-align:left}
+.raidQuestionTop>strong{font-size:clamp(12px,1.8vh,21px);line-height:1.15}
+.familyRaid .raidQuestionTop .raidListen{min-height:clamp(27px,4vh,42px);flex:none;padding:2px 7px;font-size:clamp(11px,1.6vh,18px);white-space:nowrap}
+.raidBattleScreen .raidVisual{font-size:clamp(19px,3.6vh,42px);line-height:1.12;overflow-wrap:anywhere}
+.raidBattleScreen .raidAnswer{min-height:clamp(25px,4.5vh,52px);font-size:clamp(17px,3vh,32px)}
+.raidWord,.raidSyllables{display:flex;justify-content:center;align-items:center;gap:clamp(3px,.6vw,8px);min-width:0}
+.raidFullSyllable,.raidJamoGrid,.raidSyllable{flex:0 1 clamp(56px,13vh,132px);aspect-ratio:1;min-width:0;min-height:0;max-width:100%;font-weight:900;line-height:1}
+.raidFullSyllable,.raidSyllable{display:grid;place-items:center;font-size:clamp(25px,6vh,72px)}
+.raidJamoGrid{display:grid;padding:3px;gap:2px;background:#f6fffa;border:1px solid #9cbcb5;border-radius:8px}
+.raidJamoPart{display:grid;place-items:center;font-size:clamp(14px,3.2vh,39px);min-height:0;min-width:0;line-height:1}
+.raidJamoBlank{border:2px dashed #23817e;border-radius:5px;background:#bce9df;color:#0c6e6b;box-shadow:inset 0 0 0 1px #e4fffa}
+.raidSyllable{border:2px dashed #59928e;border-radius:8px;background:#fff;flex-basis:clamp(48px,10vh,104px)}
+.raidSyllable.hasInput{border-style:solid;color:#176c67}
+.raidKeyboard{min-height:0;flex:1;display:flex;flex-direction:column;gap:3px;overflow:hidden}
+.raidKeyTabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;flex:none}
+.familyRaid .raidKeyTabs button{min-height:clamp(24px,3.8vh,38px);padding:2px;font-size:clamp(11px,1.7vh,18px);background:#293b50;border-radius:7px}.familyRaid .raidKeyTabs button.active{background:#167c80;border-color:#73d8d8}
+.raidBattleScreen .raidKeys{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;align-content:start;grid-template-columns:repeat(5,minmax(0,1fr));gap:clamp(2px,.45vh,6px);padding:1px;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:thin}
+.raidBattleScreen .raidKeys.raidKeysCompact{grid-template-columns:repeat(4,minmax(0,1fr));align-content:start}
+.raidBattleScreen .raidKeys .raidKey{min-height:clamp(29px,5.3vh,62px);font-size:clamp(14px,2.6vh,30px);padding:1px;border-radius:7px;min-width:0}
+.raidPlayerFooter{flex:none;display:flex;flex-direction:column;gap:3px;min-height:0}
+.raidBattleScreen .raidFeedback{font-size:clamp(10px,1.6vh,19px);line-height:1.2;height:1.2em;min-height:1.2em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.raidBattleScreen .raidActions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.3fr);gap:3px;flex:none;flex-wrap:nowrap}
+.familyRaid .raidActions button{min-height:clamp(33px,5.5vh,64px);font-size:clamp(10px,1.75vh,21px);padding:2px;white-space:nowrap;border-radius:8px}.familyRaid .raidActions .raidSkip{background:#46576b}
+.raidBattleScreen .raidBoss{min-height:0;gap:clamp(3px,.7vh,10px);padding:clamp(4px,1vh,12px)}
+.raidBattleScreen .raidBoss>.raidArt{flex:1 1 0;height:auto;max-height:52vh;min-height:0}
+.raidBattleScreen .raidBossHP{flex:none;height:clamp(10px,2vh,24px)}.raidBattleScreen .raidBossEffect{font-size:clamp(11px,1.8vh,23px);min-height:1.3em}
+@media(orientation:portrait){.raidBattleScreen .raidBattle{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:minmax(0,1fr) minmax(0,3.6fr)}.raidBattleScreen .raidBoss{grid-column:1/-1;grid-row:1;min-height:0;gap:2px}.raidBattleScreen .raidBoss>.raidArt{max-height:18vh}.raidBattleScreen .raidBoss h2{font-size:clamp(12px,2vh,23px)}.raidBattleScreen .raidBoss small,.raidBattleScreen .raidBoss p,.raidBattleScreen .raidBoss strong{font-size:clamp(9px,1.2vh,15px);line-height:1.1}.raidBattleScreen .raidBossEffect{font-size:11px;min-height:1em}.raidBattleScreen .raidKeys{grid-template-columns:repeat(4,minmax(0,1fr))}.raidBattleScreen .raidKeys.raidKeysCompact{grid-template-columns:repeat(4,minmax(0,1fr))}.raidBattleScreen .raidPlayerHead{grid-template-columns:35px minmax(0,1fr)}.raidBattleScreen .raidPlayerHead img{height:35px}.raidFullSyllable,.raidJamoGrid,.raidSyllable{flex-basis:min(31%,90px)}.raidJamoPart{font-size:clamp(11px,2.2vh,25px)}.raidFullSyllable,.raidSyllable{font-size:clamp(20px,4vh,48px)}.raidBattleScreen .raidQuestionTop>strong,.familyRaid .raidQuestionTop .raidListen{font-size:11px}.raidBattleScreen .raidQuestionTop .raidListen{padding:2px 4px}.familyRaid .raidActions button{font-size:10px}}
+@media(max-height:480px) and (orientation:landscape){.raidBattleScreen .raidPlayer{gap:2px;padding:4px}.raidBattleScreen .raidPlayerHead{grid-template-columns:30px minmax(0,1fr)}.raidBattleScreen .raidPlayerHead img{height:30px}.raidBattleScreen .raidQuestion{padding:3px;gap:2px}.raidFullSyllable,.raidJamoGrid,.raidSyllable{flex-basis:clamp(44px,13vh,63px)}.raidJamoPart{font-size:clamp(11px,3vh,16px)}.raidBattleScreen .raidQuestionTop .raidListen{min-height:23px}.raidBattleScreen .raidFeedback{font-size:10px}.raidBattleScreen .raidActions button{min-height:30px}.raidBattleScreen .raidKeyTabs button{min-height:23px}}
+
+/* Lobby, settings and results expand naturally rather than letting fixed-height panels overlap. */
+.familyRaid:not(.raidBattleScreen) .raidContent{flex:0 0 auto;min-height:0;overflow:visible}
+.familyRaid:not(.raidBattleScreen) .raidRosterGrid{flex:none;min-height:auto;align-items:start}
+.familyRaid:not(.raidBattleScreen) .raidRoster,.familyRaid:not(.raidBattleScreen) .raidSetting,.familyRaid:not(.raidBattleScreen) .raidCapture{min-height:0;overflow-wrap:anywhere}
+.familyRaid:not(.raidBattleScreen) .raidContent>button{flex:none}
+.familyRaid .raidSetting input,.familyRaid .raidSetting button{max-width:100%;white-space:normal}
+@media(orientation:landscape){.familyRaid:not(.raidBattleScreen) .raidRosterList{max-height:50dvh;overflow:auto}}
