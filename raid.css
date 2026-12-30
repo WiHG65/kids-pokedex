@@ -161,3 +161,35 @@
 .raidTopActions{display:flex;gap:4px;align-items:center;flex:none}.familyRaid .raidFullscreen{background:#294d64;color:#fff;font-size:clamp(10px,1.5vh,17px);min-height:clamp(30px,5vh,44px);white-space:nowrap;padding:4px 6px}
 #familyFullscreen{margin-left:auto;flex:none;min-height:30px;width:34px;padding:2px;font-size:21px;line-height:1;border-radius:7px;background:#263640;color:white}
 @media(max-width:540px) and (orientation:portrait){.raidBossChoiceGrid{gap:4px}.raidBossChoice{padding:4px}.raidBossChoice h2{font-size:15px}.raidBossChoice p,.raidBossChoice small{font-size:10px}.raidBossChoice .raidBossGrade{font-size:10px}.familyRaid .raidBossChoice button{font-size:11px}.familyRaid .raidQwertyRow{gap:1px}.familyRaid .raidQwertyRow .raidKey{font-size:10px;max-width:10%;width:auto}.familyRaid .raidFullscreen{font-size:10px}.raidTopActions{gap:3px}#familyFullscreen{width:28px;min-height:28px;font-size:18px}}
+
+
+/* V117: local writing and battle impact effects */
+#familyAccount{flex:none;min-width:48px;min-height:30px;padding:4px 7px;border-radius:8px;background:#263640;color:white;font-size:12px;font-weight:800}
+#familyFullscreen{margin-left:0}
+html[data-raid-device="shared"] #quizPanel [hidden]{display:none!important}
+.raidModeChoice{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;align-items:center}
+.raidModeChoice label{display:flex;align-items:center;gap:8px;padding:12px;background:#294356;border-radius:10px;font-weight:800}
+.raidModeChoice input[type=radio]{width:22px;height:22px;accent-color:#4ee4bc}
+.raidModeChoice .selected{background:#1f8c7c}
+.raidAccountForm{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px;background:#172f42;border:1px solid #627e90;border-radius:10px}
+.raidAccountForm>strong,.raidAccountForm>input,.raidAccountForm>p{grid-column:1/-1;min-width:0;overflow-wrap:anywhere}
+.raidAccountStatus{min-height:1em}
+.raidInkPad{display:flex;align-items:center;justify-content:center;gap:clamp(3px,.5vw,8px);min-height:0;flex:1 1 0;overflow:hidden;padding:3px}
+.raidInkCell{display:block;flex:0 1 auto;width:min(calc((100% - (var(--ink-count) - 1)*5px)/var(--ink-count)),100%);height:auto;max-width:min(100%,27vh);max-height:100%;aspect-ratio:1;object-fit:contain;border-radius:10px;border:2px solid #589c9a;background:linear-gradient(90deg,transparent 49.5%,#d5eae8 50%,transparent 50.5%),linear-gradient(transparent 49.5%,#d5eae8 50%,transparent 50.5%),#f4fbfa;touch-action:none;user-select:none;-webkit-touch-callout:none}
+.raidInkCell:focus{outline:2px solid #42d9c0}
+.raidProjectile,.raidMoveName,.raidImpact{position:fixed;pointer-events:none;z-index:2147483600;transform:translate(-50%,-50%);white-space:nowrap;text-shadow:0 0 4px #101829,0 0 12px var(--fx);font-weight:1000;color:white}
+.raidProjectile{font-size:clamp(20px,3vw,52px);background:radial-gradient(ellipse,var(--fx),transparent 75%);border-radius:999px;padding:12px 20px;box-shadow:0 0 25px var(--fx),-12px 0 25px var(--fx);animation:raidTravel117 .62s cubic-bezier(.38,.12,.64,.9) forwards}
+.raidProjectileSpecial{box-shadow:0 0 35px 10px var(--fx),0 0 70px 8px #fff9;outline:3px solid white}
+.raidMoveName{font-size:clamp(13px,1.8vw,25px);padding:5px 10px;border-radius:9px;background:#122033e5;border:2px solid var(--fx);animation:raidName117 .8s ease-out forwards}
+.raidImpact{font-size:clamp(22px,4vw,64px);color:#fff3cb;animation:raidDamage117 .85s cubic-bezier(.1,.6,.4,1) forwards}
+.raidImpact::before{content:"";position:absolute;inset:-30px;z-index:-1;background:radial-gradient(circle,var(--fx),transparent 68%);animation:raidBurst117 .5s ease-out forwards}
+.raidPlayer.raidLowHP .raidPlayerHPFill{background:#fa5c62;animation:raidLow117 .85s ease-in-out infinite alternate}
+@keyframes raidTravel117{0%{transform:translate(-50%,-50%) scale(.65);opacity:.4}25%{opacity:1}100%{transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) scale(1.15);opacity:1}}
+@keyframes raidName117{0%{opacity:0;transform:translate(-50%,-20%)}20%,70%{opacity:1}100%{opacity:0;transform:translate(-50%,-90%)}}
+@keyframes raidDamage117{0%{opacity:1;transform:translate(-50%,-40%) scale(.7)}25%{transform:translate(-50%,-65%) scale(1.22)}100%{opacity:0;transform:translate(-50%,-190%)}}
+@keyframes raidBurst117{from{opacity:1;transform:scale(.4)}to{opacity:0;transform:scale(1.8)}}
+@keyframes raidLow117{from{opacity:1}to{opacity:.5}}
+@media(prefers-reduced-motion:reduce){.raidPlayer.raidLowHP .raidPlayerHPFill{animation:none}}
+@media(max-width:540px){#familyAccount{min-width:38px;font-size:10px;padding:3px}.raidAccountForm{gap:5px}.raidInkCell{border-radius:6px}}
+.raidLungeSprite{position:fixed;pointer-events:none;z-index:2147483599;object-fit:contain;transform:translate(-50%,-50%);animation:raidLunge117 .55s ease-in-out forwards}
+@keyframes raidLunge117{0%,100%{transform:translate(-50%,-50%);opacity:0}12%,88%{opacity:1}50%{transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) scale(1.23);opacity:1}}
