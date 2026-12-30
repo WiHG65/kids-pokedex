@@ -96,3 +96,51 @@
 
 /* V114: roster type and possible abilities, separate ready buttons. */
 .raidMonTraits{width:100%;min-width:0;display:flex;flex-direction:column;gap:4px}.raidTraitTypes{display:flex;flex-wrap:wrap;justify-content:center;gap:3px}.raidTraitType{display:inline-flex;align-items:center;justify-content:center;background:#40657a;color:#fff;border:1px solid #b9d6e4;border-radius:5px;padding:2px 4px;font-size:clamp(10px,1.1vw,15px);font-weight:900;white-space:nowrap}.raidRosterList .raidTraitAbility{font-size:clamp(10px,1.05vw,14px);line-height:1.3;overflow-wrap:anywhere;color:#e4efc9}.familyRaid .raidRaidLobby .raidRosterGrid{align-items:stretch}.familyRaid .raidRaidLobby .raidRosterList{max-height:35dvh}.familyRaid .raidReadyButton{margin-top:auto;min-height:clamp(50px,8vh,84px);font-size:clamp(17px,2vw,30px)}.familyRaid .raidReadyButton[aria-pressed="true"]{background:#306d45;border-color:#a0ef9e;box-shadow:inset 0 0 0 2px #a0ef9e}
+
+/* V115: gameplay controls stay in the viewport; only the roster/key area scrolls. */
+.familyRaid.raidSelectionScreen,.familyRaid.raidCaptureMode,.familyRaid.raidEntryMode,.familyRaid.raidFailureMode{overflow:hidden;gap:clamp(4px,.8vh,12px);padding:clamp(5px,1vh,16px)}
+.familyRaid.raidSelectionScreen>.raidContent,.familyRaid.raidCaptureMode>.raidContent,.familyRaid.raidEntryMode>.raidContent,.familyRaid.raidFailureMode>.raidContent{flex:1;min-height:0;overflow:hidden;gap:clamp(4px,.7vh,10px)}
+.familyRaid.raidSelectionScreen .raidBossPreview{flex:none;gap:clamp(4px,.7vw,12px);padding:clamp(4px,.7vh,9px);min-height:0}
+.familyRaid.raidSelectionScreen .raidBossPreview>.raidArt{width:clamp(56px,11vh,124px);height:clamp(52px,10vh,110px)}
+.familyRaid.raidSelectionScreen .raidBossPreview h2{font-size:clamp(16px,2.8vh,30px);line-height:1.1}
+.familyRaid.raidSelectionScreen .raidBossPreview p,.familyRaid.raidSelectionScreen .raidBossPreview small{font-size:clamp(10px,1.65vh,19px);line-height:1.15}
+.familyRaid.raidSelectionScreen .raidLobbyControls{flex:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.familyRaid.raidSelectionScreen .raidLobbyControls button{min-height:clamp(28px,4.8vh,48px);font-size:clamp(11px,1.6vh,18px);padding:3px;white-space:normal;line-height:1.15}
+.familyRaid.raidSelectionScreen .raidRosterGrid{flex:1;min-height:0;overflow:hidden;align-items:stretch;gap:clamp(5px,1vw,12px)}
+.familyRaid.raidSelectionScreen .raidRoster{min-height:0;height:100%;overflow:hidden;gap:clamp(3px,.5vh,7px);padding:clamp(4px,.8vh,12px)}
+.familyRaid.raidSelectionScreen .raidRoster>h2{font-size:clamp(16px,2.5vh,30px);line-height:1.1;flex:none}
+.familyRaid.raidSelectionScreen .raidRoster>p,.familyRaid.raidSelectionScreen .raidRoster>small{font-size:clamp(10px,1.5vh,17px);flex:none}
+.familyRaid.raidSelectionScreen .raidRosterList{min-height:0;max-height:none;flex:1;overflow:auto;align-content:start;grid-template-columns:repeat(auto-fill,minmax(clamp(80px,10vw,135px),1fr));gap:4px}
+.familyRaid.raidSelectionScreen .raidRosterList .raidMon{padding:4px;gap:2px}.familyRaid.raidSelectionScreen .raidRosterList .raidMon>.raidArt{height:clamp(48px,8vh,90px)}
+.familyRaid.raidSelectionScreen .raidPractice{flex:none;min-height:clamp(28px,4.5vh,45px);font-size:clamp(11px,1.6vh,18px);padding:3px}
+.raidChosenInfo{display:grid;gap:3px;flex:none;min-width:0;padding:4px 6px;background:#183a4b;border-radius:8px}
+.raidChosenInfo .raidSelected{font-size:clamp(13px,1.9vh,22px);line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.raidChosenInfo small{font-size:clamp(10px,1.45vh,16px);line-height:1.1}
+.familyRaid .raidAbilitySelect{padding:3px 5px;min-height:clamp(26px,4vh,40px);font-size:clamp(11px,1.7vh,18px);border-radius:6px;line-height:1.1}
+.raidAbilityEffect{color:#cde8b1!important;overflow-wrap:anywhere}.raidPlayerIdentity{display:grid;gap:2px;min-width:0}.raidPlayerIdentity>span{overflow-wrap:anywhere}.raidActiveAbility{font-size:clamp(10px,1.4vh,16px);color:#b8f2d0!important;line-height:1.1}
+.raidAbilityFlash{animation:raidTraitPulse .7s ease-out}@keyframes raidTraitPulse{25%{background:#ffd770;color:#173923!important;box-shadow:0 0 8px #ffe27d}}
+.familyRaid.raidSelectionScreen .raidReadyButton{flex:none;margin-top:auto;min-height:clamp(36px,6.5vh,74px);font-size:clamp(14px,2.4vh,26px);padding:3px}
+.familyRaid.raidCaptureMode .raidCaptureScreen{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.familyRaid.raidCaptureMode .raidCaptureGrid{flex:1;min-height:0;overflow:hidden;align-items:stretch!important}
+.familyRaid.raidCaptureMode .raidCaptureLane{height:100%;min-height:0;overflow:hidden;gap:clamp(3px,.7vh,9px);padding:clamp(5px,1vh,15px)}
+.familyRaid.raidCaptureMode .raidCaptureLane h2{font-size:clamp(14px,2.3vh,28px);line-height:1.1;flex:none}
+.familyRaid.raidCaptureMode .raidCaptureScene{flex:1;min-height:0;height:auto;overflow:hidden}
+.familyRaid.raidCaptureMode .raidCaptureScene>.raidArt{height:100%;min-height:0;max-height:100%;max-width:90%;padding:5px 5px 20px}
+.familyRaid.raidCaptureMode .raidCaptureLane p,.familyRaid.raidCaptureMode .raidCaptureFeedback{font-size:clamp(10px,1.5vh,17px);line-height:1.1;min-height:1.1em;flex:none}
+.familyRaid.raidCaptureMode .raidAim{flex:none;height:clamp(27px,5vh,54px)}
+.familyRaid.raidCaptureMode .raidCaptureLane .raidPrimary{flex:none;min-height:clamp(35px,7vh,72px);font-size:clamp(11px,1.9vh,22px);padding:3px}
+.familyRaid.raidCaptureMode .raidEnd{flex:none;min-height:clamp(34px,6vh,58px);padding:3px;font-size:clamp(14px,2vh,22px)}
+.familyRaid.raidFailureMode .raidFailure>.raidArt{height:auto;flex:1;min-height:0;max-height:45vh}
+.familyRaid.raidFailureMode .raidFailure>button{flex:none;min-height:clamp(34px,6vh,60px)}
+.familyRaid.raidEntryMode .raidEntryHero{flex:1;min-height:0;justify-content:center;padding:clamp(6px,2vh,24px)}
+.familyRaid.raidEntryMode .raidEntry .raidLobbyControls{flex:none}
+.familyRaid:not(.raidBattleScreen):not(.raidSelectionScreen):not(.raidCaptureMode):not(.raidEntryMode):not(.raidFailureMode)>.raidTop{position:sticky;top:0;z-index:2;background:#132737;border-radius:8px;padding:4px}
+@media(max-height:570px){.familyRaid.raidSelectionScreen .raidRoster>p,.familyRaid.raidSelectionScreen .raidRoster>small{display:none}.raidChosenInfo{padding:2px;gap:2px}.familyRaid.raidSelectionScreen .raidBossPreview>.raidArt{height:48px;width:48px}.familyRaid.raidSelectionScreen .raidBossPreview small{display:none}.familyRaid.raidSelectionScreen .raidBossPreview p{font-size:10px}.familyRaid.raidSelectionScreen .raidBossPreview h2{font-size:14px}.familyRaid.raidSelectionScreen .raidRosterList .raidMon>.raidArt{height:42px}.familyRaid.raidSelectionScreen .raidRosterList .raidMon{font-size:11px}}
+@media(orientation:portrait) and (max-width:540px){.familyRaid.raidSelectionScreen .raidBossPreview{flex-wrap:nowrap}.familyRaid.raidSelectionScreen .raidBossPreview>.raidArt{width:50px;height:50px}.familyRaid.raidSelectionScreen .raidBossPreview h2{font-size:16px}.familyRaid.raidSelectionScreen .raidBossPreview p{font-size:11px}.familyRaid.raidSelectionScreen .raidLobbyControls button{font-size:10px}.familyRaid.raidSelectionScreen .raidRosterGrid{gap:5px}.familyRaid.raidSelectionScreen .raidRosterList{grid-template-columns:repeat(2,minmax(0,1fr))}.familyRaid.raidSelectionScreen .raidRosterList .raidMon{font-size:11px}.familyRaid.raidSelectionScreen .raidTraitType,.familyRaid.raidSelectionScreen .raidTraitAbility{font-size:10px}.familyRaid.raidSelectionScreen .raidAbilityEffect{font-size:10px}.familyRaid.raidCaptureMode .raidCaptureScene>.raidArt{padding:2px 2px 20px}}
+
+.familyRaid.raidSettingsScreen,.familyRaid.raidEvolutionMode{overflow:hidden;gap:clamp(4px,.8vh,12px)}
+.familyRaid.raidSettingsScreen>.raidContent,.familyRaid.raidEvolutionMode>.raidContent{flex:1;min-height:0;overflow:hidden}
+.familyRaid.raidSettingsScreen .raidRosterGrid{flex:1;min-height:0;overflow:auto;align-items:start}
+.familyRaid.raidSettingsScreen>.raidContent>button,.familyRaid.raidEvolutionMode>.raidContent>button{flex:none;min-height:clamp(36px,6vh,60px)}
+.familyRaid.raidEvolutionMode .raidRosterList{flex:1;min-height:0;max-height:none;overflow:auto}
+@media(max-height:480px){.familyRaid.raidSelectionScreen .raidTop button,.familyRaid.raidCaptureMode .raidTop button,.familyRaid.raidFailureMode .raidTop button{min-height:30px;padding:3px 6px}.familyRaid.raidSelectionScreen .raidChosenInfo{gap:1px}.familyRaid.raidSelectionScreen .raidAbilitySelect{min-height:23px}.familyRaid.raidSelectionScreen .raidPractice{min-height:25px}}
