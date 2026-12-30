@@ -227,3 +227,8 @@ html[data-raid-device="shared"] #quizPanel [hidden]{display:none!important}
 .familyRaid .raidParentCard input{text-align:center;font-size:24px}
 .familyRaid .raidParentNote{color:#ffd182;min-height:1.3em}
 @media(orientation:portrait){.familyRaid.raidSolo.raidBattleScreen .raidBattle{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,2.55fr)}.familyRaid.raidSolo.raidBattleScreen .raidBoss{grid-row:1;grid-column:1}.familyRaid.raidSolo.raidBattleScreen .raidPlayer{grid-row:2;grid-column:1}.familyRaid.raidSolo.raidBattleScreen .raidBoss>.raidArt{max-height:19dvh}.familyRaid.raidSolo.raidBattleScreen .raidPlayerHead{grid-template-columns:clamp(38px,7vh,68px) minmax(0,1fr)}.familyRaid.raidSolo.raidBattleScreen .raidPlayerHead img{height:clamp(35px,6.7vh,65px)}.familyRaid.raidSolo.raidBattleScreen .raidInkCell{max-width:min(100%,22vh)}.familyRaid.raidSolo.raidBattleScreen .raidActions button{font-size:clamp(13px,2.1vh,18px)}}
+
+/* V120: raid entry header settings button matching main screen */
+.raidTop>strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.familyRaid .raidAccountButton{flex:none;background:#263640;border-color:#5a7e92;color:#fff;font-size:clamp(11px,1.5vh,17px);min-height:clamp(30px,5vh,44px);white-space:nowrap;padding:4px 8px}
+@media(max-width:540px) and (orientation:portrait){.familyRaid .raidAccountButton{font-size:10px;padding:4px 6px}}

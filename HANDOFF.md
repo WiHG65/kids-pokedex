@@ -1,6 +1,6 @@
 # 도후·민후 포켓몬도감 개발 인수인계
 
-## 현재 버전: V119 (2026-12-31)
+## 현재 버전: V120 (2026-12-31)
 
 - GitHub: `WiHG65/kids-pokedex`, main
 - 웹: https://wihg65.github.io/kids-pokedex/
@@ -17,8 +17,18 @@
 | raid.css | 레이드/로그인 및 반응형 레이아웃 |
 | cloud-backup/worker.js | 기존 KV 백업/레이드 이벤트 및 V117 D1 간편 로그인 API |
 | cloud-backup/account-schema.sql | 로그인 D1 테이블 초기화 |
-| tests/v117.cjs | Node 24+ SQLite 및 KV 모의 테스트 |
+| tests/v117.cjs, v119.cjs, v120.cjs | Node SQLite·KV 동기화, 1인/협동 레이드, V120 헤더 설정 버튼 모의 테스트 |
 | AGENTS.md | 업데이트마다 이 문서를 갱신하는 개발 지침 |
+
+## V120 변경 사항
+
+- 1인/2인 레이드 진입 화면(`renderRaidMenu`) 하단의 `부모 설정` 버튼을 제거하고, 하단에는 `통합 포획 목록`만 남김.
+- 레이드 진입 화면 상단 우측(`raidTopActions`, `전체화면` 버튼 왼쪽)에 메인 도감 헤더(`#familyAccount`)와 동일한 설정 버튼(`⚙ 도후` / `⚙ 민후` / `⚙ 공용` / `⚙ 설정`)을 추가.
+- 메인(`#familyAccount`)과 레이드 상단 설정 버튼 모두 `data-family-account` 속성으로 동기화되며, 클릭 시 기존 곱셈 부모 확인 화면을 거쳐 설정에 진입하고 `취소`/`↩ 돌아가기` 시 레이드 진입 화면으로 복귀.
+- 스마트폰 세로·대형 태블릿 가로 화면 모두에서 상단 제목과 버튼이 겹치지 않도록 반응형 스타일(`.raidAccountButton`, `.raidTop>strong` 말줄임 처리) 적용.
+- `index.html`의 `data-layout-version="120"` 및 `raid.css?v=120`, `raid.js?v=120` 캐시 키 동시 상향.
+- 데이터 호환성 및 배포: 기존 포획·레벨·아이템·진화·계정·Cloudflare 동기화 구조 변경 없음. Cloudflare Worker 재배포 불필요. 기존 GitHub Pages 자동 배포 및 APK 수동 빌드 유지.
+- 검증(모의 테스트): Node `v22.23.5`에서 `node --check raid.js`, `node --check cloud-backup/worker.js`, `node tests/v117.cjs`, `node tests/v119.cjs`, `node tests/v120.cjs` 모두 통과 (인라인 스크립트 파싱, 버전/캐시 키 일치, 하단 `부모 설정` 제거, 상단 설정 버튼 표시·동기화, 곱셈 부모 확인 및 복귀 흐름 검증). 실제 스마트폰/태블릿 브라우저 렌더링 확인은 남음.
 
 ## V119 변경 사항
 
