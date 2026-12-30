@@ -144,3 +144,20 @@
 .familyRaid.raidSettingsScreen>.raidContent>button,.familyRaid.raidEvolutionMode>.raidContent>button{flex:none;min-height:clamp(36px,6vh,60px)}
 .familyRaid.raidEvolutionMode .raidRosterList{flex:1;min-height:0;max-height:none;overflow:auto}
 @media(max-height:480px){.familyRaid.raidSelectionScreen .raidTop button,.familyRaid.raidCaptureMode .raidTop button,.familyRaid.raidFailureMode .raidTop button{min-height:30px;padding:3px 6px}.familyRaid.raidSelectionScreen .raidChosenInfo{gap:1px}.familyRaid.raidSelectionScreen .raidAbilitySelect{min-height:23px}.familyRaid.raidSelectionScreen .raidPractice{min-height:25px}}
+
+/* V116: three visible boss choices, fixed controls and QWERTY keyboard. */
+.familyRaid.raidBossBoardMode{overflow:hidden;gap:clamp(5px,1vh,12px);padding:clamp(6px,1vh,16px)}
+.familyRaid.raidBossBoardMode>.raidContent{flex:1;min-height:0;overflow:hidden;gap:clamp(4px,1vh,12px)}
+.raidBossBoard .raidUnlockText{flex:none;font-size:clamp(11px,2vh,20px);line-height:1.2;font-weight:800}
+.raidBossChoiceGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));min-height:0;flex:1;gap:clamp(5px,1.2vw,18px)}
+.raidBossChoice{display:flex;flex-direction:column;align-items:center;text-align:center;gap:clamp(4px,.8vh,12px);padding:clamp(5px,1vh,18px);min-height:0;min-width:0;overflow:hidden;border:2px solid #537c94;background:radial-gradient(ellipse at top,#3a5f74,#1b3046);border-radius:15px}
+.raidBossChoice[data-tier="strong"]{border-color:#77ccb1}.raidBossChoice[data-tier="elite"]{border-color:#92b9ff}.raidBossChoice[data-tier="legendary"]{border-color:#f2c36c;background:radial-gradient(ellipse at top,#795c41,#263749)}.raidBossChoice[data-tier="mythical"]{border-color:#d0a5ff;background:radial-gradient(ellipse at top,#664e82,#263749)}
+.raidBossGrade{font-size:clamp(11px,2vh,22px);flex:none;line-height:1.1}.raidBossChoice>.raidArt{flex:1;min-height:0;height:auto;max-height:100%;width:100%;object-fit:contain}.raidBossChoice h2{font-size:clamp(16px,3vh,36px);line-height:1.1;flex:none;overflow-wrap:anywhere}.raidBossChoice p,.raidBossChoice small{font-size:clamp(10px,1.6vh,18px);line-height:1.2;flex:none}.familyRaid .raidBossChoice button{flex:none;min-height:clamp(35px,7vh,72px);font-size:clamp(13px,2.4vh,26px);width:100%;padding:3px}.raidBossBoard>button{flex:none;min-height:clamp(30px,5vh,54px)}
+.raidBattleScreen .raidKeys.raidQwerty{display:flex;flex-direction:column;gap:clamp(3px,.6vh,8px);align-content:initial}
+.raidQwertyRow{display:flex;justify-content:center;gap:clamp(2px,.3vw,5px);flex:none;width:100%;min-width:0}
+.familyRaid .raidQwertyRow .raidKey{width:calc((100% - 9 * 3px)/10);flex:1;min-width:0;max-width:10%;min-height:clamp(28px,5.5vh,65px);font-size:clamp(11px,2.5vh,26px);padding:1px;border-radius:5px}
+.familyRaid .raidQwertyRow .raidShift{max-width:16%;flex:1.4;background:#50637a}.familyRaid .raidQwertyRow .raidShift[aria-pressed="true"]{background:#1a8d85}
+.raidMonAttack{font-weight:800;color:#b5f5c9!important}
+.raidTopActions{display:flex;gap:4px;align-items:center;flex:none}.familyRaid .raidFullscreen{background:#294d64;color:#fff;font-size:clamp(10px,1.5vh,17px);min-height:clamp(30px,5vh,44px);white-space:nowrap;padding:4px 6px}
+#familyFullscreen{margin-left:auto;flex:none;min-height:30px;width:34px;padding:2px;font-size:21px;line-height:1;border-radius:7px;background:#263640;color:white}
+@media(max-width:540px) and (orientation:portrait){.raidBossChoiceGrid{gap:4px}.raidBossChoice{padding:4px}.raidBossChoice h2{font-size:15px}.raidBossChoice p,.raidBossChoice small{font-size:10px}.raidBossChoice .raidBossGrade{font-size:10px}.familyRaid .raidBossChoice button{font-size:11px}.familyRaid .raidQwertyRow{gap:1px}.familyRaid .raidQwertyRow .raidKey{font-size:10px;max-width:10%;width:auto}.familyRaid .raidFullscreen{font-size:10px}.raidTopActions{gap:3px}#familyFullscreen{width:28px;min-height:28px;font-size:18px}}
