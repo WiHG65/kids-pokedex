@@ -53,3 +53,40 @@
 .familyRaid:not(.raidBattleScreen) .raidContent>button{flex:none}
 .familyRaid .raidSetting input,.familyRaid .raidSetting button{max-width:100%;white-space:normal}
 @media(orientation:landscape){.familyRaid:not(.raidBattleScreen) .raidRosterList{max-height:50dvh;overflow:auto}}
+
+/* V112 profile collection and raid boss briefing. */
+.raidBossPreview{display:flex;align-items:center;gap:12px;padding:10px 14px;background:#21394c;border:1px solid #54788e;border-radius:14px;min-width:0}
+.raidBossPreview>.raidArt{width:clamp(76px,15vw,180px);height:clamp(76px,15vh,160px);flex:none}
+.raidBossPreview>div{flex:1;min-width:0;display:grid;gap:5px}.raidBossPreview h2{font-size:clamp(20px,2.6vw,36px)}.raidBossPreview p{overflow-wrap:anywhere}.raidBossPreview>button{flex:none}.raidAffinity[data-good="true"]{color:#9cfad5;font-weight:800}
+.raidUnifiedList.raidRosterList{max-height:none;grid-template-columns:repeat(auto-fill,minmax(clamp(115px,14vw,175px),1fr));overflow:visible}
+.raidOwnedCard{display:flex;flex-direction:column;gap:5px;padding:8px;background:#223f54;border:1px solid #577488;border-radius:12px;text-align:center;min-width:0}.raidOwnedCard>.raidArt{height:clamp(80px,16vh,160px)}.raidOwnedCard small{font-size:12px;line-height:1.3}.raidOwnedCard button{font-size:13px;min-height:34px}
+.raidPair[hidden],.raidPair [hidden]{display:none!important}.raidPair{background:#1b3446;padding:8px;border-radius:9px;gap:6px}.raidPair p{font-size:clamp(13px,1.8vw,19px)}.raidAdvanced{border:1px dashed #718392;border-radius:8px;padding:8px}.raidAdvanced summary{cursor:pointer;color:#b7ccd6;font-size:13px;line-height:1.4}.raidAdvanced input,.raidAdvanced button{margin-top:6px}
+.raidLife .raidMeter>div{background:linear-gradient(90deg,#2dbf65,#a6f6a8)}.raidLife small{color:#b1ffbd;font-weight:900}
+.raidBossClock{padding:5px 8px;border-radius:8px;background:#713c32;color:#fff0b8;font-weight:900;font-size:clamp(12px,1.8vh,22px);flex:none}
+.raidPlayerHit{animation:raidPlayerDamage .42s ease-out}@keyframes raidPlayerDamage{35%{box-shadow:inset 0 0 22px #ff574d;border-color:#ff7d68}}
+.raidFailure{align-items:center;text-align:center}.raidFailure>.raidArt{height:clamp(140px,40vh,360px)}.raidFailure button{width:min(100%,500px)}
+/* Each player has an independent capture stage and a bright high-contrast timing guide. */
+.raidCaptureGrid{gap:clamp(6px,1.5vw,20px);grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch!important}
+.raidCaptureLane{min-width:0;padding:clamp(7px,1.3vw,18px);gap:clamp(5px,1vh,12px);align-items:stretch;text-align:center}
+.raidCaptureScene{position:relative;overflow:hidden;display:grid;place-items:center;isolation:isolate;min-height:clamp(120px,34dvh,430px);border:2px solid #6c9bb1;border-radius:15px;background:radial-gradient(ellipse at 50% 42%,#b5d9dd,#527e98 55%,#253d5c);touch-action:pan-y}
+.raidCaptureScene>.raidArt{width:90%;height:clamp(120px,32dvh,400px);max-width:100%;padding:8px 5px 28px;filter:drop-shadow(0 5px 11px #15293c80)}
+.familyRaid .raidCaptureOrb{position:absolute;bottom:7px;left:50%;width:clamp(48px,8dvh,90px);height:clamp(48px,8dvh,90px);min-height:0;padding:0;transform:translateX(-50%);border-radius:50%;border:3px solid #172737;background:linear-gradient(155deg,#ffd49e 0%,#e76329 44%,#203547 45%,#203547 55%,#fff7dc 56%,#c4dbe3 100%);box-shadow:0 4px 10px #11233888;touch-action:none;user-select:none;-webkit-touch-callout:none}
+.raidCaptureOrb::after{content:"";position:absolute;left:50%;top:50%;width:25%;height:25%;border-radius:50%;background:#fff;border:3px solid #273b4c;transform:translate(-50%,-50%)}
+.raidCaptureInBall>.raidArt{animation:raidSucked .5s ease-in forwards}.raidCaptureInBall .raidCaptureOrb{animation:raidCaptureWobble .7s infinite;bottom:35%;z-index:2;opacity:1}.raidCaptureInBall .raidCaptureOrb:disabled{opacity:1}
+@keyframes raidSucked{0%{transform:scale(1);opacity:1}100%{transform:translateY(35%) scale(.1);opacity:0}}@keyframes raidCaptureWobble{0%,100%{transform:translateX(-50%) rotate(0)}25%{transform:translateX(-65%) rotate(-22deg)}75%{transform:translateX(-35%) rotate(22deg)}}
+.raidCaptureEscaped>.raidArt{animation:raidReappear .45s ease-out}@keyframes raidReappear{0%{opacity:0;transform:scale(.2)}100%{opacity:1;transform:scale(1)}}
+.raidCaught{background:radial-gradient(ellipse,#fffbd4,#50caa5 55%,#174e57);border-color:#a7ffe2;animation:raidCelebrate .6s ease-in-out 2}@keyframes raidCelebrate{50%{box-shadow:inset 0 0 32px #fff5a0,0 0 22px #8dfce7}}
+.raidCaptureWin{position:absolute;bottom:8px;padding:6px 12px;border-radius:10px;background:#104e42;color:#fff;font-size:clamp(14px,2vw,26px);font-weight:900}
+.raidCaptureLane .raidAim{height:clamp(30px,5vh,55px);border:3px solid #fff;border-radius:9px;background:linear-gradient(90deg,#f8c5a3 0%,#ffda55 34%,#6bdc9a 43%,#2dc46b 47%,#2dc46b 53%,#6bdc9a 57%,#ffda55 66%,#f8c5a3 100%);overflow:hidden;box-shadow:0 2px 6px #0007}
+.raidAimCenter{position:absolute;left:50%;top:0;bottom:0;width:6px;transform:translateX(-50%);background:white;outline:2px solid #17392f;z-index:1}
+.raidCaptureLane .raidNeedle{width:7px;top:0;bottom:0;background:#122447;border:2px solid #fff;transform:translateX(-50%);border-radius:3px;z-index:2;box-shadow:0 0 4px #000}
+.raidCaptureLane .raidPrimary{min-height:clamp(42px,8vh,78px);font-size:clamp(12px,2vw,24px)}
+.raidCaptureFeedback{min-height:2.5em;font-weight:700}
+.familyRaid{touch-action:pan-y;overscroll-behavior:none}.familyRaid button{touch-action:pan-y}.familyRaid .raidCaptureOrb,.familyRaid .raidCapture .raidPrimary{touch-action:none}.familyRaid img{user-select:none;-webkit-user-drag:none}
+@media(max-width:650px) and (orientation:portrait){.raidBossPreview{flex-wrap:wrap;gap:6px;padding:6px}.raidBossPreview>.raidArt{width:70px;height:70px}.raidBossPreview>button{width:100%}.raidCaptureScene{min-height:150px}.raidCaptureScene>.raidArt{height:150px}.raidCaptureLane .raidPrimary{font-size:12px}.raidCaptureLane p{font-size:12px}.raidCaptureLane h2{font-size:15px}}
+@media(prefers-reduced-motion:reduce){.raidPlayerHit,.raidCaptureInBall>.raidArt,.raidCaptureInBall .raidCaptureOrb,.raidCaptureEscaped>.raidArt,.raidCaught{animation:none}.raidCaptureInBall>.raidArt{opacity:0}}
+
+/* Existing handwriting/shadow aim guide also receives a light, readable target. */
+.catchAimGauge{background:conic-gradient(from -55deg at 50% 100%,#ffc6a1 0deg,#ffdb58 29deg,#90efaf 42deg,#35d87c 45deg 65deg,#90efaf 68deg,#ffdb58 81deg,#ffc6a1 110deg,transparent 110deg)}
+.catchAimTarget{width:4px;background:#fff;box-shadow:0 0 0 2px #1b5238}
+.catchAimNeedle{width:6px;background:#142747;border:1px solid #fff;box-shadow:0 0 3px #fff}
