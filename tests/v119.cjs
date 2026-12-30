@@ -1,0 +1,44 @@
+const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict'),{DatabaseSync}=require('node:sqlite');
+const crypto=require('node:crypto').webcrypto;
+const html=fs.readFileSync('index.html','utf8'),source=fs.readFileSync('raid.js','utf8'),jamoCode=html.slice(html.indexOf('const CATCH_JAMO_INITIAL'),html.indexOf('function normalizeCatchJamo'));
+function client(fetch){const store=new Map(),timers=[],doc={documentElement:{dataset:{}},addEventListener(){},querySelector(){return null},querySelectorAll(){return []}};const ctx=vm.createContext({window:{addEventListener(){}},document:doc,localStorage:{get length(){return store.size},key:i=>[...store.keys()][i],getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)},crypto,TextEncoder,TextDecoder,btoa,atob,Math,console,AbortSignal,fetch,setTimeout:(fn,ms)=>{timers.push({fn,ms});return timers.length},clearTimeout(){},setInterval(){},clearInterval(){},alert(){},types:{},attackChart:{fire:'grass:2 water:0.5'}});const code=source.replace('window.FamilyRaid={deviceMode','window.test={sync,addEvent,settings,saveSettings,profile,freshQuestion,composeJamo,inkDistance,submit,bossAttack,getBattle:()=>battle,setBattle:v=>{battle=v},deviceKind,deviceMode,raidMode,raidRoles,bossTierChoices,raidTiers,canChallenge,parentQuestion,capture,mockCapture:()=>{renderCapture=()=>{};refreshCapture=()=>{}}};window.FamilyRaid={deviceMode');vm.runInContext(jamoCode+'\n'+code,ctx);return {api:ctx.window.test,store,timers,ctx};}
+(async()=>{
+const {default:worker}=await import('data:text/javascript;base64,'+Buffer.from(fs.readFileSync('cloud-backup/worker.js')).toString('base64'));const kv=new Map(),db=new DatabaseSync(':memory:');db.exec(fs.readFileSync('cloud-backup/account-schema.sql','utf8'));const env={ACCOUNT_SECRET:'test-only-not-a-production-secret-1234567890',ACCOUNT_DB:{prepare(sql){return {bind(...args){const stmt=db.prepare(sql);return {async first(){return stmt.get(...args)},async run(){return {meta:{changes:stmt.run(...args).changes}}}}}}}},BACKUPS:{get:async k=>kv.has(k)?JSON.parse(kv.get(k)):null,put:async(k,v)=>kv.set(k,v),list:async({prefix})=>({keys:[...kv.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name})),list_complete:true})}};
+const fetcher=async (url,opts)=>worker.fetch(new Request(url,{...opts,headers:{...opts.headers,Origin:'https://wihg65.github.io','CF-Connecting-IP':'192.0.2.1'}}),env);
+const req=(path,body)=>fetcher('https://pokedex-backup.khg1077.workers.dev'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+const key='a'.repeat(64),backup={version:1,salt:'A'.repeat(24),iv:'A'.repeat(16),data:'A'.repeat(24)};
+assert.equal((await req('/v1/save',{key,backup})).status,200);
+const A=client(fetcher),B=client(fetcher);
+const code='ABCDEFGHJKLM';const setup=(client,role,code)=>{const cfg=client.api.settings();cfg.codes[role]=code;client.api.saveSettings(cfg)};
+setup(A,'dohu',code);A.api.addEvent('dohu','caught',{mon:{id:25,name:'피카츄'},route:'writing',xp:0},'original');
+assert.equal(await A.api.sync('dohu'),true);
+let res=await req('/v3/account/register',{username:'family-dohu',pin:'482615',role:'dohu',code});assert.equal(res.status,200);
+assert.equal((await req('/v3/account/register',{username:'family-dohu',pin:'123456',role:'dohu',code})).status,409);
+assert.equal((await req('/v3/account/login',{username:'family-dohu',pin:'111111',role:'dohu'})).status,401);
+res=await req('/v3/account/login',{username:'family-dohu',pin:'482615',role:'dohu'});assert.equal(res.status,200);const login=await res.json();assert.equal(login.code,code);
+setup(B,'dohu',login.code);assert.equal(await B.api.sync('dohu'),true);assert.equal(B.api.profile('dohu').roster[0].name,'피카츄');
+B.api.addEvent('dohu','caught',{mon:{id:150,name:'뮤츠'},route:'raid',xp:35},'raid-tablet');assert.equal(await B.api.sync('dohu'),true);assert.equal(await A.api.sync('dohu'),true);assert.equal(A.api.profile('dohu').roster.length,2);
+A.api.addEvent('dohu','train',{monId:150,xp:80},'training');assert.equal(await A.api.sync('dohu'),true);assert.equal(await B.api.sync('dohu'),true);assert.equal(B.api.profile('dohu').roster.find(m=>m.id===150).monLevel,2);assert.equal(await B.api.sync('dohu'),true);assert.equal(B.api.profile('dohu').roster.find(m=>m.id===150).count,1);
+assert.equal(B.api.profile('minhu').roster.length,0);
+assert.equal((await req('/v3/account/login',{username:'family-dohu',pin:'482615',role:'minhu'})).status,401);assert.equal((await req('/v3/account/login',{username:'family-dohu',pin:'482615',role:'dohu'})).status,429);
+assert.equal((await req('/v1/load',{key})).status,200);assert(!JSON.stringify(db.prepare('SELECT * FROM family_accounts').all()).includes('482615'));assert(!JSON.stringify(db.prepare('SELECT * FROM family_accounts').all()).includes(code));
+console.log('PASS legacy backup, login, isolated profiles, throttling, bidirectional sync, no duplicate captures, training');
+const P=client(fetcher);const p=P.api;assert.equal(p.composeJamo('ㄱㅗㅏ'),'과');let hands=0;for(let i=0;i<30;i++){const q=p.freshQuestion('dohu');hands+=+q.hand;assert(q.answer)}assert(hands>0&&hands<30);assert.equal(p.inkDistance({pts:[[10,10],[10,11]],aspect:0},{pts:[[10,10],[10,11]],aspect:0}),0);
+const makePlayer=correct=>({correct,energy:0,hp:100,maxHp:100,streak:0,input:'1',q:{answer:'1'},locked:false,wrong:0});const m={practice:true,types:['normal'],moves:[{name:'공격',type:'normal',power:60}],monLevel:1,power:0,strength:1};let battle={id:'battle-test',hp:1,phase:'battle',boss:{hp:100,types:['normal'],attack:9},team:{dohu:m,minhu:m},players:{dohu:makePlayer(3),minhu:makePlayer(2)},attackCount:0};p.setBattle(battle);p.mockCapture();p.submit('dohu');assert.equal(battle.hp,1);P.timers.findLast(t=>t.ms===620).fn();assert.equal(battle.hp,0);assert.equal(battle.finishing,true);p.bossAttack();assert.equal(battle.players.minhu.hp,100);p.submit('minhu');assert.equal(battle.phase,'capture');console.log('PASS question modes, shape distance, impact timing and zero-HP cooperation');
+const P2=client(fetcher),p2=P2.api;
+let cfg=p2.settings();cfg.active='minhu';cfg.deviceKind='phone';cfg.deviceMode='personal';p2.saveSettings(cfg);
+assert.equal(p2.raidMode(),'solo');assert.deepEqual([...p2.raidRoles()],['minhu']);
+assert(!p2.canChallenge({tier:'legendary'},99));assert(!p2.canChallenge({tier:'strong'},3));assert(p2.canChallenge({tier:'strong'},4));
+assert(!p2.bossTierChoices(99).includes('mythical'));
+cfg=p2.settings();cfg.deviceKind='large';cfg.deviceMode='shared';p2.saveSettings(cfg);
+assert.equal(p2.raidMode(),'cooperative');assert.deepEqual([...p2.raidRoles()],['dohu','minhu']);assert(p2.canChallenge({tier:'mythical'},12));
+assert(p2.raidTiers('solo').ordinary.hp[0]<p2.raidTiers('cooperative').ordinary.hp[0]);
+cfg=p2.settings();cfg.deviceKind='phone';p2.saveSettings(cfg);assert.equal(p2.deviceMode(),'personal');
+for(let i=0;i<30;i++){const q=p2.parentQuestion();assert.equal(q.answer,q.a*q.b);assert(q.a>=6&&q.a<=12&&q.b>=3&&q.b<=9)}
+const solo={id:'solo-test',roles:['minhu'],mode:'solo',hp:1,phase:'battle',boss:{id:25,name:'피카츄',hp:100,types:['normal'],attack:6,tries:1,catchBase:0,catchAim:0},team:{minhu:m},players:{minhu:{...makePlayer(0),capture:0}},attackCount:0};p2.setBattle(solo);p2.mockCapture();
+p2.bossAttack();P2.timers.findLast(t=>t.ms===620).fn();assert(solo.players.minhu.hp<100);assert.equal(solo.counterPending,false);
+p2.submit('minhu');P2.timers.findLast(t=>t.ms===620).fn();assert.equal(solo.phase,'capture');
+assert.equal(p2.profile('minhu').xp,35);assert.equal(p2.profile('dohu').xp,0);
+p2.capture('dohu',1);p2.capture('minhu',1);P2.timers.findLast(t=>t.ms===1250).fn();assert.equal(solo.players.minhu.caught,true);assert.equal(p2.profile('minhu').xp,55);assert.equal(p2.profile('minhu').roster[0].id,25);assert.equal(p2.profile('dohu').roster.length,0);
+console.log('PASS solo and cooperative mode, boss tiers, parent question, solo counterattack, victory, capture and profile isolation');
+})().catch(e=>{console.error(e);process.exit(1)});
