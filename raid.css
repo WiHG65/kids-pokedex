@@ -90,3 +90,6 @@
 .catchAimGauge{background:conic-gradient(from -55deg at 50% 100%,#ffc6a1 0deg,#ffdb58 29deg,#90efaf 42deg,#35d87c 45deg 65deg,#90efaf 68deg,#ffdb58 81deg,#ffc6a1 110deg,transparent 110deg)}
 .catchAimTarget{width:4px;background:#fff;box-shadow:0 0 0 2px #1b5238}
 .catchAimNeedle{width:6px;background:#142747;border:1px solid #fff;box-shadow:0 0 3px #fff}
+
+/* V113: explicit entry action before boss reveal and team selection. */
+.raidEntry{align-items:center;justify-content:flex-start}.raidEntryHero{width:min(100%,760px);display:flex;flex-direction:column;gap:clamp(10px,2vh,22px);align-items:center;text-align:center;padding:clamp(20px,6vh,72px) 12px;background:radial-gradient(ellipse at 50% 0%,#315c71,#182c42 75%);border:1px solid #597e95;border-radius:22px}.familyRaid .raidEntryStart{width:min(100%,760px);font-size:clamp(20px,3vw,36px);min-height:clamp(64px,10vh,112px);font-weight:900;margin:0 auto}.raidEntry .raidLobbyControls{width:min(100%,760px)}
