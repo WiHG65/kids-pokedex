@@ -193,3 +193,18 @@ html[data-raid-device="shared"] #quizPanel [hidden]{display:none!important}
 @media(max-width:540px){#familyAccount{min-width:38px;font-size:10px;padding:3px}.raidAccountForm{gap:5px}.raidInkCell{border-radius:6px}}
 .raidLungeSprite{position:fixed;pointer-events:none;z-index:2147483599;object-fit:contain;transform:translate(-50%,-50%);animation:raidLunge117 .55s ease-in-out forwards}
 @keyframes raidLunge117{0%,100%{transform:translate(-50%,-50%);opacity:0}12%,88%{opacity:1}50%{transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) scale(1.23);opacity:1}}
+
+/* V118: one full-width personal account, no nested scrolling or obsolete primary menu. */
+.familyRaid.raidSettingsScreen>.raidContent{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding-bottom:10px}
+.familyRaid.raidSettingsScreen .raidSettingsGrid{width:100%;flex:none;min-height:auto;overflow:visible;align-items:start}
+.familyRaid.raidSettingsScreen .raidSettingsPersonal{grid-template-columns:minmax(0,1fr)}
+.familyRaid.raidSettingsScreen .raidSettingsShared{grid-template-columns:repeat(2,minmax(0,1fr))}
+.familyRaid.raidSettingsScreen .raidSettingsGrid>.raidSetting{width:100%;min-width:0;overflow:visible}
+.familyRaid.raidSettingsScreen .raidContent>p,.familyRaid.raidSettingsScreen .raidContent>.raidModeChoice{flex:none}
+.familyRaid .raidRecovery[hidden]{display:none!important}
+.familyRaid .raidRecovery{overflow-wrap:anywhere}
+.familyRaid .raidRecovery>button,.familyRaid .raidRecovery>small{display:block;width:100%;margin-top:8px}
+.raidConnectedAccount{display:flex;flex-direction:column;align-items:center;gap:4px;padding:12px;background:#153e3c;border:1px solid #4b9c89;border-radius:10px;overflow-wrap:anywhere}
+.raidConnectedAccount strong{color:#b6f8df}
+.raidSetupHint{font-size:clamp(13px,2vw,18px)}
+@media(max-width:680px) and (orientation:portrait){.familyRaid.raidSettingsScreen .raidSettingsShared{grid-template-columns:minmax(0,1fr)}}
