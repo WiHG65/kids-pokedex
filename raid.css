@@ -232,3 +232,14 @@ html[data-raid-device="shared"] #quizPanel [hidden]{display:none!important}
 .raidTop>strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .familyRaid .raidAccountButton{flex:none;background:#263640;border-color:#5a7e92;color:#fff;font-size:clamp(11px,1.5vh,17px);min-height:clamp(30px,5vh,44px);white-space:nowrap;padding:4px 8px}
 @media(max-width:540px) and (orientation:portrait){.familyRaid .raidAccountButton{font-size:10px;padding:4px 6px}}
+
+/* V121: preserve Pokémon card height in roster/collection grids and scroll vertically */
+.familyRaid.raidSelectionScreen .raidRosterGrid{grid-template-rows:minmax(0,1fr)}
+.familyRaid:not(.raidBattleScreen) .raidRosterList{grid-auto-rows:max-content;align-items:stretch;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;touch-action:pan-y;scrollbar-width:auto;scrollbar-color:#6d96ab #132536}
+.familyRaid .raidRosterList::-webkit-scrollbar{width:8px}
+.familyRaid .raidRosterList::-webkit-scrollbar-thumb{background:#6d96ab;border-radius:6px}
+.familyRaid .raidRosterList::-webkit-scrollbar-track{background:#132536;border-radius:6px}
+.familyRaid .raidRosterList .raidMon{min-height:max-content;height:auto}
+.familyRaid .raidRosterList .raidMon>.raidArt,.familyRaid .raidOwnedCard>.raidArt{flex:none;max-height:none}
+.familyRaid:not(.raidBattleScreen) .raidUnifiedList.raidRosterList{max-height:none;overflow:visible}
+.familyRaid .raidOwnedCard{min-height:max-content}

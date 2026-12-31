@@ -1,6 +1,6 @@
 # 도후·민후 포켓몬도감 개발 인수인계
 
-## 현재 버전: V120 (2026-12-31)
+## 현재 버전: V121 (2026-12-31)
 
 - GitHub: `WiHG65/kids-pokedex`, main
 - 웹: https://wihg65.github.io/kids-pokedex/
@@ -17,8 +17,20 @@
 | raid.css | 레이드/로그인 및 반응형 레이아웃 |
 | cloud-backup/worker.js | 기존 KV 백업/레이드 이벤트 및 V117 D1 간편 로그인 API |
 | cloud-backup/account-schema.sql | 로그인 D1 테이블 초기화 |
-| tests/v117.cjs, v119.cjs, v120.cjs | Node SQLite·KV 동기화, 1인/협동 레이드, V120 헤더 설정 버튼 모의 테스트 |
+| tests/v117.cjs, v119.cjs, v120.cjs, v121.cjs | Node SQLite·KV 동기화, 1인/협동 레이드, V120 헤더 설정 버튼, V121 카드 크기 유지 및 스크롤 모의 테스트 |
 | AGENTS.md | 업데이트마다 이 문서를 갱신하는 개발 지침 |
+
+## V121 변경 사항
+
+- `출전 포켓몬 선택`, `진화`, `통합 포획 목록`에서 도후·민후 모두 포획 포켓몬이 많아질 때 카드와 이미지가 축소·잘림되지 않고 원래 크기를 유지하며 세로 스크롤되도록 `raid.css` 수정 (`grid-template-rows: minmax(0, 1fr)`, `grid-auto-rows: max-content`, `.raidMon`/`.raidOwnedCard` `min-height: max-content`, `.raidArt` `flex: none; max-height: none`, 스크롤바 스타일 및 `overscroll-behavior-y: contain`).
+- 가로 태블릿에서 `통합 포획 목록`을 `50dvh`로 제한하던 미디어 쿼리 우선순위를 덮어써 `.raidUnifiedList.raidRosterList`가 전체 높이를 자연스럽게 펼치고 바깥 화면(`.familyRaid`)에서 스크롤되도록 수정 (`max-height: none; overflow: visible`).
+- `raid.js` `renderLobby()`에서 포켓몬 선택으로 재렌더링될 때 도후·민후 각각의 `.raidRosterList[data-roster-role]` `scrollTop`을 유지하도록 `rosterScroll` 추가. 보스 변경, `beginRaidSelection()`, `resetRaidSelection()`, `close()` 시 초기화.
+- `index.html`의 `data-layout-version="121"` 및 `raid.css?v=121`, `raid.js?v=121` 캐시 키 동시 상향. (`tests/v120.cjs`의 버전 검사는 `>= 120` 동적 비교로 갱신.)
+- 데이터 호환성 및 배포: `localStorage` 저장 구조, 이벤트 ID, 계정, Cloudflare Worker 변경 없음(Worker 재배포 불필요). 기존 GitHub Pages 자동 배포 및 수동 APK 빌드 방식 유지.
+- 검증(모의 테스트 / 헤드리스 브라우저):
+  - Node `v22.23.5`: `node --check raid.js`, `node --check cloud-backup/worker.js`, `tests/v117.cjs`, `tests/v119.cjs`, `tests/v120.cjs`, `tests/v121.cjs` 모두 통과.
+  - 헤드리스 Chrome(Playwright, API 모의 응답): 대형 태블릿 가로 `1280×800`, `1400×840` 2인 협동 `출전 포켓몬 선택`(도후·민후 각 60마리)에서 카드 높이(`137~171px`), 이미지 높이(`64~67px`), 이름·특성 비잘림, 준비 버튼 화면 내 유지, 하단 스크롤 및 선택 시 `scrollTop` 유지 확인. 스마트폰 세로 `390×844` 1인 레이드(각 60마리) 및 대형 태블릿 `1280×800` `통합 포획 목록`(각 60마리, `maxHeight: none`, `overflowY: visible`, 카드 `260px`) 검증 통과.
+  - 미검증: 실제 대형 태블릿/스마트폰 기기에서의 터치 스크롤 체감 및 실계정 화면 확인 필요.
 
 ## V120 변경 사항
 
