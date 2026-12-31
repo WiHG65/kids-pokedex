@@ -374,3 +374,30 @@ html[data-raid-device="shared"] #quizPanel [hidden]{display:none!important}
 
 /* V124 parent management: both children on any personal device. */
 .raidParentManagement{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid #56b8b1;border-radius:14px;background:#18484a;color:#fff}.raidParentManagement strong{font-size:1.1rem}.raidParentManagement small{color:#def5f1;line-height:1.45}.raidParentManagement button{width:100%;min-height:48px}.raidModeChoice [data-parent-user]{flex:1 1 0;min-width:0}
+
+/* V128: handwriting cell feedback, emoji cues, and urgent center wait overlay */
+.raidBattleScreen .raidPlayer{position:relative}
+.raidEmojiCue{font-size:clamp(24px,4.8vh,48px);line-height:1.05;text-align:center;flex:none;filter:drop-shadow(0 2px 6px rgba(0,0,0,.35))}
+.raidVisual.raidVisualSub{font-size:clamp(13px,2vh,21px);color:#cde8ff;font-weight:800;line-height:1.15}
+.raidInkCellOk{border-color:#35d999;box-shadow:0 0 0 2px rgba(53,217,153,.35);background-color:#eafcf4}
+.raidInkCellWrong{border-color:#ff6b6b;box-shadow:0 0 0 2px rgba(255,107,107,.4);background-color:#fff2f2}
+.raidInkCellChecking{border-color:#ffd166;opacity:.8;animation:raidInkPulse128 .7s ease-in-out infinite alternate}
+.raidActions.raidHandActions{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr);gap:clamp(3px,.45vw,6px)}
+.familyRaid .raidActions.raidHandActions button{padding-inline:clamp(2px,.45vw,7px);font-size:clamp(10px,1.55vh,16px);white-space:nowrap}
+.raidPlayer.raidPlayerWaiting{border-color:#ff6b35;box-shadow:inset 0 0 24px rgba(255,82,46,.45),0 0 18px rgba(255,126,52,.35)}
+.raidWaitOverlay{position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:clamp(10px,2vh,22px);border-radius:inherit;background:radial-gradient(circle at 50% 45%,rgba(78,16,22,.88),rgba(18,9,16,.93));backdrop-filter:blur(2.5px)}
+.raidWaitBanner{width:min(100%,420px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(8px,1.4vh,14px);padding:clamp(16px,2.5vh,28px) clamp(14px,2vw,24px);border-radius:18px;text-align:center;border:3px solid #ff8c3a;background:repeating-linear-gradient(-45deg,rgba(255,120,48,.13) 0 10px,rgba(255,209,102,.05) 10px 20px),linear-gradient(180deg,#40141c,#240c14);box-shadow:0 0 0 3px rgba(255,68,56,.3),0 10px 28px rgba(0,0,0,.55),0 0 28px rgba(255,106,42,.48);animation:raidWaitPulse128 1s ease-in-out infinite alternate}
+.raidWaitOverlay[data-wait-kind="finish"] .raidWaitBanner{border-color:#ffd166;box-shadow:0 0 0 3px rgba(255,209,102,.32),0 10px 28px rgba(0,0,0,.55),0 0 30px rgba(255,180,52,.5)}
+.raidWaitBadge{display:inline-flex;align-items:center;justify-content:center;padding:5px 14px;border-radius:999px;background:linear-gradient(90deg,#e5383b,#ff7b29);color:#fff;font-weight:900;font-size:clamp(12px,1.85vh,18px);letter-spacing:.02em;box-shadow:0 0 14px rgba(255,92,56,.6)}
+.raidWaitTitle{display:block;font-size:clamp(20px,3.3vh,32px);font-weight:1000;color:#fff7df;line-height:1.25;text-shadow:0 2px 12px rgba(255,72,48,.8),0 1px 2px #000;word-break:keep-all}
+.raidWaitScore{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
+.raidWaitChip{padding:4px 12px;border-radius:10px;font-weight:900;font-size:clamp(13px,2vh,19px)}
+.raidWaitSelf{background:#2d5a4e;border:1px solid #67e6b8;color:#dcfff1}
+.raidWaitOther{background:#66282a;border:1px solid #ff8c7a;color:#ffe6df}
+.raidWaitVs{font-weight:1000;font-size:clamp(12px,1.8vh,17px);color:#ffd166}
+.raidWaitSub{margin:0;font-size:clamp(12px,1.8vh,17px);font-weight:700;color:#ffd9a8;line-height:1.35;word-break:keep-all}
+@keyframes raidWaitPulse128{from{transform:scale(1);box-shadow:0 0 0 3px rgba(255,68,56,.26),0 10px 28px rgba(0,0,0,.55),0 0 22px rgba(255,106,42,.38)}to{transform:scale(1.025);box-shadow:0 0 0 5px rgba(255,168,68,.42),0 12px 32px rgba(0,0,0,.6),0 0 38px rgba(255,96,42,.72)}}
+@keyframes raidInkPulse128{from{opacity:.72}to{opacity:1}}
+@media(orientation:portrait){.familyRaid.raidSolo.raidBattleScreen .raidEmojiCue{font-size:clamp(20px,3.8vh,34px)}.familyRaid.raidSolo.raidBattleScreen .raidVisual.raidVisualSub{font-size:clamp(11px,1.7vh,16px)}}
+@media(prefers-reduced-motion:reduce){.raidWaitBanner,.raidInkCellChecking{animation:none}}
+

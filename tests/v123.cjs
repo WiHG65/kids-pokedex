@@ -135,14 +135,15 @@ function makeClient(fetcher){
   const seenKeys=new Set();
   for(const [role,subj,lvl] of [['minhu','math',1],['dohu','math',2],['minhu','hangul',1],['dohu','hangul',2],['minhu','english',1],['dohu','english',2]]){
     const cfg=A.api.settings();cfg.difficulty[role]={subject:subj,level:lvl};A.api.saveSettings(cfg);
-    for(let i=0;i<20;i++){
+    for(let i=0;i<40;i++){
       const q=A.api.freshQuestion(role,null,'solo');
       assert(q.typeKey && A.api.STUDY_TYPES[q.typeKey], `missing valid typeKey for ${role}/${subj}/L${lvl}`);
       assert.equal(q.level,lvl);
       seenKeys.add(q.typeKey);
     }
   }
-  assert.equal(seenKeys.size,8,'all 8 question types must be tagged');
+  for(const k of ['math:count','math:calc','math:blank','hangul:jamo','hangul:word','english:match','english:next','english:word'])assert(seenKeys.has(k),`missing ${k}`);
+  assert(seenKeys.size>=8,'at least 8 question types must be tagged');
 
   // 3. Battle telemetry: wrongs, solve time, manual skip, auto-skip, and win flush
   const mon={practice:true,types:['normal'],moves:[{name:'공격',type:'normal',power:60}],monLevel:1,power:0,strength:1};
