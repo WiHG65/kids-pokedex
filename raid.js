@@ -12,7 +12,37 @@ function clampScale(v,min,max){const n=Number(v);return Number.isFinite(n)?Math.
 function cleanTuning(t){return {counterScale:clampScale(t?.counterScale,0.7,1.5),attackScale:clampScale(t?.attackScale,0.7,1.4)}}
 function settings(){const d=defaultSettings(),x=read(SETTINGS,{});return {...d,...x,codes:{...d.codes,...x.codes},imported:{...d.imported,...x.imported},difficulty:{...d.difficulty,...x.difficulty},tuning:{dohu:cleanTuning(x.tuning?.dohu),minhu:cleanTuning(x.tuning?.minhu)}}}
 function saveSettings(x){localStorage.setItem(SETTINGS,JSON.stringify(x))}
-function roleTuning(role){return cleanTuning(settings().tuning?.[role])}
+// Keep V124 device-local settings as fallbacks; only explicit parent changes
+// become encrypted, per-child events. Merge each field independently.
+const CONFIG_FIELDS=['subject','level','counterScale','attackScale'];
+function validConfigPatch(p){
+ if(!p||typeof p!=='object'||Array.isArray(p))return false;
+ const keys=Object.keys(p);
+ return keys.length>0&&keys.every(k=>CONFIG_FIELDS.includes(k)&&(
+ k==='subject'?['mixed','hangul','math','english'].includes(p[k]):
+ k==='level'?[1,2].includes(p[k]):
+ typeof p[k]==='number'&&Number.isFinite(p[k])&&p[k]===clampScale(p[k],0.7,k==='counterScale'?1.5:1.4)));
+}
+function configUpdates(role){return Object.values(events()[role]||{}).filter(e=>e.kind==='raidConfig'&&validEvent(e))}
+function roleConfig(role){
+ const cfg=settings(),d=cfg.difficulty[role]||defaultSettings().difficulty[role],t=cleanTuning(cfg.tuning?.[role]);
+ const out={subject:['mixed','hangul','math','english'].includes(d?.subject)?d.subject:'mixed',level:Number(d?.level)===2?2:1,...t},latest={};
+ for(const e of configUpdates(role))for(const k of Object.keys(e.config)){
+  const prev=latest[k];if(!prev||e.at>prev.at||(e.at===prev.at&&e.id>prev.id)){latest[k]=e;out[k]=e.config[k]}
+ }
+ return out;
+}
+function roleDifficulty(role){const {subject,level}=roleConfig(role);return {subject,level}}
+function roleTuning(role){const {counterScale,attackScale}=roleConfig(role);return {counterScale,attackScale}}
+function setRoleConfig(role,patch){
+ if(!ROLES.includes(role)||!validConfigPatch(patch))throw Error('학습 설정을 확인해 주세요.');
+ // A new explicit edit supersedes all revisions this device has already seen,
+ // even if a previously connected device's clock was ahead.
+ const at=configUpdates(role).reduce((n,e)=>Math.max(n,e.at+1),Date.now());
+ const e=addEvent(role,'raidConfig',{at,config:patch});
+ syncState[role]=validCode(codeText(settings().codes[role]))?'설정 저장 · 동기화 대기':'이 기기에 설정 저장 · 계정 연결 후 동기화';
+ refreshSync();return e;
+}
 function counterScaleFor(roles){const list=(roles||[]).filter(r=>ROLES.includes(r));if(!list.length)return 1;return list.reduce((s,r)=>s+roleTuning(r).counterScale,0)/list.length}
 function events(){const d=read(STORE,{dohu:{},minhu:{}});for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(!k?.startsWith(STORE+':'))continue;const role=k.split(':')[1];if(!ROLES.includes(role))continue;const ev=read(k,null);if(validEvent(ev)){d[role]||={};d[role][ev.id]=ev}}return d}
 function merge(role,incoming){if(!ROLES.includes(role))throw Error('잘못된 프로필');for(const ev of incoming){if(!validEvent(ev))continue;const k=STORE+':'+role+':'+ev.id;if(localStorage.getItem(k)===null)localStorage.setItem(k,JSON.stringify(ev))}}
@@ -61,6 +91,7 @@ function validEvent(e){if(!e||typeof e.id!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.
  if(e.kind==='raidEvolve')return Number.isInteger(e.from)&&e.from>=1&&e.from<=1025&&validMon(e.mon)&&[2,4].includes(e.cost)&&e.mon.id!==e.from;
  if(e.kind==='upgrade')return Number.isInteger(e.monId)&&e.monId>0;
  if(e.kind==='avatar')return validAvatar(e.avatar);
+ if(e.kind==='raidConfig')return Number.isSafeInteger(e.at)&&e.at>=0&&validConfigPatch(e.config);
  if(e.kind==='study')return ['solo','cooperative'].includes(e.mode)&&Array.isArray(e.stats)&&e.stats.length>=1&&e.stats.length<=32&&e.stats.every(validStudyStat);
  return false}
 function addEvent(role,kind,fields,id=uid()){const e={id,at:Date.now(),kind,...fields};if(!validEvent(e))throw Error('저장할 기록이 올바르지 않아요.');merge(role,[e]);scheduleSync(role);return e}
@@ -141,7 +172,10 @@ function sync(role){
 }
 function scheduleSync(role){clearTimeout(syncTimers[role]);syncTimers[role]=setTimeout(()=>sync(role),600)}
 function studySummaryText(role,p=profile(role)){const st=p.study.totals,tn=roleTuning(role),summary=st.n?('누적 '+st.n+'문제 · 정답률 '+Math.round(st.ok*100/st.n)+'% · 평균 '+(st.ms/st.n/1000).toFixed(1)+'초 · 오답 '+st.w+'회'):'아직 레이드 풀이 기록이 없어요.';return summary+(tn.counterScale!==1||tn.attackScale!==1?' · 반격 '+Math.round(tn.counterScale*100)+'% · 공격 '+Math.round(tn.attackScale*100)+'%':'')}
-function refreshSync(){if(!root)return;for(const role of ROLES){const el=root.querySelector('[data-raid-sync="'+role+'"]');if(el)el.textContent=syncState[role];const recovery=root.querySelector('[data-legacy-recovery="'+role+'"]');if(recovery)recovery.hidden=!needsLegacyRecovery(role);const owned=root.querySelector('[data-parent-owned="'+role+'"]'),study=root.querySelector('[data-parent-study="'+role+'"]');if(owned||study){const p=profile(role);if(owned)owned.textContent='보유 '+p.roster.length+'종 '+p.roster.reduce((n,m)=>n+m.count,0)+'마리';if(study)study.textContent=studySummaryText(role,p)}}}
+function refreshSync(){if(!root)return;for(const role of ROLES){const el=root.querySelector('[data-raid-sync="'+role+'"]');if(el)el.textContent=syncState[role];const recovery=root.querySelector('[data-legacy-recovery="'+role+'"]');if(recovery)recovery.hidden=!needsLegacyRecovery(role);const owned=root.querySelector('[data-parent-owned="'+role+'"]'),study=root.querySelector('[data-parent-study="'+role+'"]');if(owned||study){const p=profile(role);if(owned)owned.textContent='보유 '+p.roster.length+'종 '+p.roster.reduce((n,m)=>n+m.count,0)+'마리';if(study)study.textContent=studySummaryText(role,p)}
+ const subject=root.querySelector('[data-config-subject="'+role+'"]'),level=root.querySelector('[data-config-level="'+role+'"]');
+ if(subject||level){const cfg=roleDifficulty(role);if(subject)subject.value=cfg.subject;if(level)level.value=String(cfg.level)}
+ }}
 window.addEventListener('online',()=>ROLES.forEach(scheduleSync));window.addEventListener('storage',e=>{if(e.key?.startsWith(STORE))refreshSync()});
 setInterval(()=>{if(!document.hidden)ROLES.forEach(sync)},60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)ROLES.forEach(scheduleSync)});
@@ -171,7 +205,7 @@ function question(role,config,avoidWords=[]){const young=role==='minhu',easy=Num
  if(young||easy){const target=random(w.length),ch=w[target],task=catchJamoTask(ch,random(3)),missing=task.parts.find(p=>p.missing),pool=missing.area==='vowel'?CATCH_JAMO_VOWEL:missing.area==='tail'?CATCH_JAMO_FINAL.filter(Boolean):CATCH_JAMO_INITIAL;return {typeKey:'hangul:jamo',title:'빈칸 채우기',visual:w,word:w,target,task,answer:task.expected,keys:smallKeys(task.expected,pool),listen:w+'. 빈칸에 맞는 글자를 골라요. '+w+'.'}}
  return {typeKey:'hangul:word',title:'듣고 쓰기',word:w,visual:'',answer:jamo(w),sizes:[...w].map(ch=>jamo(ch).length),keys:JKEY,groups:[{name:'자음',keys:CATCH_JAMO_INITIAL},{name:'모음',keys:CATCH_JAMO_VOWEL},{name:'받침',keys:CATCH_JAMO_FINAL.filter(Boolean)}],listen:'듣고 써 봐요. '+w+'. '+w+'.'}}
 const Q_HISTORY='familyRaidQuestionHistoryV2';
-function freshQuestion(role,previous,mode=battle?(battle.mode||(battleRoles().length===1?'solo':'cooperative')):'cooperative'){const cfg=settings().difficulty[role],all=read(Q_HISTORY,{}),history=Array.isArray(all[role])?all[role]:[];const subjects=['math','hangul','english'];const previousSubjects=history.slice(-2).map(q=>q.subject);const subject=cfg.subject==='mixed'?pick(subjects.filter(s=>!previousSubjects.includes(s)).length?subjects.filter(s=>!previousSubjects.includes(s)):subjects):cfg.subject;const limit=subject==='math'?7:24,recent=history.filter(q=>q.subject===subject).slice(-limit),avoid=recent.map(q=>q.word).filter(Boolean),signature=q=>q.word?'word:'+q.word:q.title+':'+q.visual+':'+q.answer;let q;for(let i=0;i<80;i++){q=question(role,{...cfg,subject},avoid);if(!recent.some(r=>r.key===signature(q))&&(!previous||signature(q)!==signature(previous)))break}q.subject=subject;q.level=Number(cfg.level||1)===2?2:1;q.hand=mode==='solo'?false:!history.slice(-(role==='minhu'?1:2)).some(h=>h.hand);if(role==='dohu'&&subject==='hangul'){q.keyboard='ko';if(q.sizes){q.answer=expandKeys(jamo(q.word));q.sizes=[...q.word].map(c=>expandKeys(jamo(c)).length)}else if(q.task)q.answer=expandKeys(q.task.expected)}if(role==='dohu'&&subject==='english')q.keyboard='en';all[role]=[...history,{subject,key:signature(q),word:q.word||'',hand:q.hand}].slice(-96);try{localStorage.setItem(Q_HISTORY,JSON.stringify(all))}catch{}return q}
+function freshQuestion(role,previous,mode=battle?(battle.mode||(battleRoles().length===1?'solo':'cooperative')):'cooperative'){const cfg=roleDifficulty(role),all=read(Q_HISTORY,{}),history=Array.isArray(all[role])?all[role]:[];const subjects=['math','hangul','english'];const previousSubjects=history.slice(-2).map(q=>q.subject);const subject=cfg.subject==='mixed'?pick(subjects.filter(s=>!previousSubjects.includes(s)).length?subjects.filter(s=>!previousSubjects.includes(s)):subjects):cfg.subject;const limit=subject==='math'?7:24,recent=history.filter(q=>q.subject===subject).slice(-limit),avoid=recent.map(q=>q.word).filter(Boolean),signature=q=>q.word?'word:'+q.word:q.title+':'+q.visual+':'+q.answer;let q;for(let i=0;i<80;i++){q=question(role,{...cfg,subject},avoid);if(!recent.some(r=>r.key===signature(q))&&(!previous||signature(q)!==signature(previous)))break}q.subject=subject;q.level=Number(cfg.level||1)===2?2:1;q.hand=mode==='solo'?false:!history.slice(-(role==='minhu'?1:2)).some(h=>h.hand);if(role==='dohu'&&subject==='hangul'){q.keyboard='ko';if(q.sizes){q.answer=expandKeys(jamo(q.word));q.sizes=[...q.word].map(c=>expandKeys(jamo(c)).length)}else if(q.task)q.answer=expandKeys(q.task.expected)}if(role==='dohu'&&subject==='english')q.keyboard='en';all[role]=[...history,{subject,key:signature(q),word:q.word||'',hand:q.hand}].slice(-96);try{localStorage.setItem(Q_HISTORY,JSON.stringify(all))}catch{}return q}
 function inferTypeKey(q){if(q?.typeKey&&STUDY_TYPE_KEYS.has(q.typeKey))return q.typeKey;if(!q?.subject)return null;if(q.subject==='math')return q.title==='개수 세기'?'math:count':q.title==='빈칸 채우기'?'math:blank':'math:calc';if(q.subject==='hangul')return q.sizes?'hangul:word':'hangul:jamo';if(q.subject==='english')return q.title==='같은 글자'?'english:match':q.title==='다음 글자'?'english:next':'english:word';return null}
 function readStudyLog(role){const all=read(STUDY_LOG,{});return Array.isArray(all[role])?all[role]:[]}
 function appendStudyLog(role,entry){try{const all=read(STUDY_LOG,{});const list=Array.isArray(all[role])?all[role]:[];list.push(entry);all[role]=list.slice(-600);localStorage.setItem(STUDY_LOG,JSON.stringify(all))}catch{}}
@@ -219,8 +253,8 @@ function computeTuningRecommendation(study){
  return {ready:true,counterScale,attackScale,accuracy,avgSec,avgWrong,weak,reason:notes.join(' ')};
 }
 function studyExportData(role){
- const p=profile(role),cfg=settings(),rec=computeTuningRecommendation(p.study);
- return {exportedAt:new Date().toISOString(),role,name:NAMES[role],level:p.level,wins:p.wins,difficulty:cfg.difficulty[role],tuning:roleTuning(role),recommendation:rec,syncedSummary:p.study,localRecentLog:readStudyLog(role)};
+ const p=profile(role),rec=computeTuningRecommendation(p.study);
+ return {exportedAt:new Date().toISOString(),role,name:NAMES[role],level:p.level,wins:p.wins,difficulty:roleDifficulty(role),tuning:roleTuning(role),recommendation:rec,syncedSummary:p.study,localRecentLog:readStudyLog(role)};
 }
 function studyCsv(role){
  const data=studyExportData(role),esc=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
@@ -419,7 +453,7 @@ async function fingerprint(v){return hex(await digest(v)).slice(0,6).toUpperCase
 function pairEnvelope(m){return {id:m.id,iv:'AAAAAAAAAAAAAAAA',data:base64(enc.encode(JSON.stringify(m)))}}
 async function pairPost(n,m){await req('push',{key:await pairLookup(n),events:[pairEnvelope(m)]})}
 async function pairRead(n){let cursor='',items=[],pages=0;do{const r=await req('pull',{key:await pairLookup(n),cursor});for(const e of r.events||[]){try{const m=JSON.parse(dec.decode(unb64(e.data)));if(m.id===e.id&&m.exp>Date.now()&&m.exp<Date.now()+pairTTL+60000)items.push(m)}catch{}}cursor=r.cursor||''}while(cursor&&++pages<5);return items}
-function canChangeCode(role){return Object.values(events()[role]||{}).every(e=>e.kind==='avatar'||(e.kind==='import'&&!e.items.length))}
+function canChangeCode(role){return Object.values(events()[role]||{}).every(e=>e.kind==='avatar'||e.kind==='raidConfig'||(e.kind==='import'&&!e.items.length))}
 function linkCode(role,value){const now=settings();value=codeText(value);if(!validCode(value))throw Error('연결 코드를 확인해 주세요.');if(now.codes[role]&&codeText(now.codes[role])!==value&&!canChangeCode(role))throw Error('기존 기록이 있는 프로필은 연결을 바꾸지 않도록 보호했어요.');if(ROLES.some(r=>r!==role&&codeText(now.codes[r])===value))throw Error('두 아이는 서로 다른 코드를 사용해야 해요.');if(codeText(now.codes[role])!==value)delete syncedKeys[role];now.codes[role]=value;saveSettings(now)}
 function pairingPanel(role,card){
  const block=$r('div','raidSetting'),hint=$r('p','','숫자 6자리로 기기 연결 (10분 유효)');block.append(hint);
@@ -461,7 +495,11 @@ function renderSettings(){if(!root||!parentUnlocked)return;const body=shell('기
  recovery.append(button('기존 기록·백업 열기',()=>{close();openLegacyBackupSettings()}));
  const oldPair=$r('details','raidAdvanced');oldPair.append($r('summary','','이전 기기 연결'));pairingPanel(role,oldPair);recovery.append(oldPair);
  const advanced=$r('details','raidAdvanced'),summary=$r('summary','','이전 연결 코드');advanced.append(summary);const field=$r('input');field.type='password';field.autocomplete='off';field.placeholder='기존 연결 코드';field.value=cfg.codes[role]||'';advanced.append(field,button('표시/숨기기',()=>{field.type=field.type==='password'?'text':'password'}),button('기존 코드로 복구',async()=>{try{linkCode(role,field.value);await sync(role);if(root)renderSettings()}catch(e){alert(e.message)}}));recovery.append(advanced);card.append(recovery);
- const subject=$r('select'),level=$r('select');for(const [v,t] of [['mixed','한글·수학·영어 섞기'],['hangul','한글'],['math','수학'],['english','영어']]){const op=$r('option','',t);op.value=v;subject.append(op)}for(const [v,t] of [['1','쉬움'],['2','기본']]){const op=$r('option','',t);op.value=v;level.append(op)}subject.value=cfg.difficulty[role].subject;level.value=String(cfg.difficulty[role].level);const change=()=>{const now=settings();now.difficulty[role]={subject:subject.value,level:Number(level.value)};saveSettings(now)};subject.onchange=level.onchange=change;card.append($r('label','','학습 과목'),subject,$r('label','','난이도'),level);
+ const subject=$r('select'),level=$r('select');for(const [v,t] of [['mixed','한글·수학·영어 섞기'],['hangul','한글'],['math','수학'],['english','영어']]){const op=$r('option','',t);op.value=v;subject.append(op)}for(const [v,t] of [['1','쉬움'],['2','기본']]){const op=$r('option','',t);op.value=v;level.append(op)}const difficulty=roleDifficulty(role);subject.dataset.configSubject=role;level.dataset.configLevel=role;subject.value=difficulty.subject;level.value=String(difficulty.level);
+ const update=patch=>{try{setRoleConfig(role,patch)}catch(e){alert(e.message);refreshSync()}};
+ subject.onchange=()=>update({subject:subject.value});level.onchange=()=>update({level:Number(level.value)});
+ const shareDifficulty=button('현재 과목·난이도 모든 기기에 적용',()=>update({subject:subject.value,level:Number(level.value)}));shareDifficulty.dataset.shareDifficulty=role;
+ card.append($r('label','','학습 과목'),subject,$r('label','','난이도'),level,shareDifficulty,$r('small','raidStudyHint','변경 시 자동 저장됩니다. 같은 계정으로 연결된 V125 이상 기기에서 동기화 후 적용돼요.'));
  const studySummary=$r('small','raidStudyHint',studySummaryText(role,p));studySummary.dataset.parentStudy=role;
  card.append(studySummary,button('📊 학습 통계 · 백데이터',()=>renderStudyStats(role),'raidStudyOpenBtn'));
  layout.append(card)}
@@ -495,16 +533,17 @@ function renderStudyStats(role='dohu'){
  for(const v of [0.7,0.8,0.9,1,1.1,1.2,1.3,1.4,1.5]){const op=$r('option','',Math.round(v*100)+'%'+(v===1?' (기본)':v<1?' (빠르게)':' (여유롭게)'));op.value=String(v);cSel.append(op)}
  for(const v of [0.7,0.8,0.85,0.9,1,1.1,1.2,1.3,1.4]){const op=$r('option','',Math.round(v*100)+'%'+(v===1?' (기본)':v<1?' (도전감↑)':' (지원↑)'));op.value=String(v);aSel.append(op)}
  cSel.value=String(tn.counterScale);aSel.value=String(tn.attackScale);
- const saveTune=()=>{const now=settings();now.tuning[role]=cleanTuning({counterScale:Number(cSel.value),attackScale:Number(aSel.value)});saveSettings(now);renderStudyStats(role)};
- cSel.onchange=aSel.onchange=saveTune;
+ const saveTune=patch=>{try{setRoleConfig(role,patch)}catch(e){alert(e.message)}renderStudyStats(role)};
+ cSel.onchange=()=>saveTune({counterScale:Number(cSel.value)});aSel.onchange=()=>saveTune({attackScale:Number(aSel.value)});
  const cWrap=$r('div','raidTuningField');cWrap.append($r('label','','보스 반격 시간 배율'),cSel);
  const aWrap=$r('div','raidTuningField');aWrap.append($r('label','',NAMES[role]+' 공격력 배율'),aSel);
  tuneGrid.append(cWrap,aWrap);tuneCard.append(tuneGrid);
  const tuneActions=$r('div','raidLobbyControls');
- const applyRec=button('✨ 추천값 적용',()=>{const now=settings();now.tuning[role]=cleanTuning({counterScale:rec.counterScale,attackScale:rec.attackScale});saveSettings(now);renderStudyStats(role)},'raidPrimary');
+ const applyRec=button('✨ 추천값 적용',()=>{saveTune(cleanTuning({counterScale:rec.counterScale,attackScale:rec.attackScale}))},'raidPrimary');
  applyRec.disabled=!rec.ready;applyRec.dataset.applyRec='';
- const resetTune=button('↺ 기본값(100%)',()=>{const now=settings();now.tuning[role]={counterScale:1,attackScale:1};saveSettings(now);renderStudyStats(role)});
- tuneActions.append(applyRec,resetTune);tuneCard.append(tuneActions);
+ const resetTune=button('↺ 기본값(100%)',()=>{saveTune({counterScale:1,attackScale:1})});
+ const shareTune=button('현재 밸런스 모든 기기에 적용',()=>saveTune({counterScale:Number(cSel.value),attackScale:Number(aSel.value)}));shareTune.dataset.shareTuning='';
+ tuneActions.append(applyRec,resetTune,shareTune);tuneCard.append(tuneActions,$r('small','raidStudyHint','연결된 기기에도 자동 동기화됩니다. 반격 시간은 다음 레이드부터 적용돼요.'));
  body.append(tuneCard);
  const subjCard=$r('div','raidSetting');
  subjCard.append($r('h2','','과목별 요약'));
