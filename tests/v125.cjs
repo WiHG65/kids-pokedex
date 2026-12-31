@@ -150,7 +150,7 @@ function makeClient(fetcher){
   const difficulty=(c,r,subject,level)=>assert.deepEqual(plain(c.api.roleDifficulty(r)),{subject,level});
   const tuning=(c,r,counterScale,attackScale)=>assert.deepEqual(plain(c.api.roleTuning(r)),{counterScale,attackScale});
   const queued=async c=>{
-    const ready=c.timers.filter(t=>t.ms===600&&!t.cancelled&&!t.fired);
+    const ready=c.timers.filter(t=>[600,8000].includes(t.ms)&&!t.cancelled&&!t.fired);
     assert(ready.length,'config change schedules normal sync');
     for(const timer of ready){timer.fired=true;await timer.fn()}
   };
@@ -174,10 +174,11 @@ function makeClient(fetcher){
   change(P,'[data-config-level="minhu"]',2);
   assert(P.bodyEl.querySelector('[data-raid-sync="dohu"]').textContent.includes('동기화 대기'));
   await queued(P);
-  // Independent child phones pick up settings through the normal focus/online
-  // callbacks, and the shared tablet through its normal interval.
+  // V126 throttles automatic scans after a recent pull. Focus/online still
+  // schedule a quota-aware check; explicit sync requests apply remote settings immediately.
   D.listeners.focus();await queued(D);
   M.listeners.online();await queued(M);
+  await D.api.sync('dohu');await M.api.sync('minhu');
   const poll=T.intervals.find(x=>x.ms===60000);assert(poll);poll.fn();
   // Wait for already-started async polling, without invoking a different code path.
   await Promise.all(roles.map(r=>T.api.sync(r)));
@@ -222,7 +223,7 @@ function makeClient(fetcher){
   D.api.setRoleConfig('dohu',{subject:'hangul'});
   offline=false;
   await D.api.sync('dohu');
-  P.listeners.online();await queued(P);
+  P.listeners.online();await queued(P);await P.api.sync('dohu');
   await D.api.sync('dohu');await T.api.sync('dohu');
   difficulty(P,'dohu','hangul',2);difficulty(D,'dohu','hangul',2);difficulty(T,'dohu','hangul',2);
   assert.equal(P.bodyEl.querySelector('[data-config-subject="dohu"]').value,'hangul');

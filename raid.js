@@ -94,7 +94,7 @@ function validEvent(e){if(!e||typeof e.id!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.
  if(e.kind==='raidConfig')return Number.isSafeInteger(e.at)&&e.at>=0&&validConfigPatch(e.config);
  if(e.kind==='study')return ['solo','cooperative'].includes(e.mode)&&Array.isArray(e.stats)&&e.stats.length>=1&&e.stats.length<=32&&e.stats.every(validStudyStat);
  return false}
-function addEvent(role,kind,fields,id=uid()){const e={id,at:Date.now(),kind,...fields};if(!validEvent(e))throw Error('저장할 기록이 올바르지 않아요.');merge(role,[e]);scheduleSync(role);return e}
+function addEvent(role,kind,fields,id=uid()){const e={id,at:Date.now(),kind,...fields};if(!validEvent(e))throw Error('저장할 기록이 올바르지 않아요.');merge(role,[e]);scheduleSync(role,kind==='raidConfig'?'config':'push');return e}
 const ROSTER_ROUTES=['raid','writing','silhouette','evolved'];
 const totalOf=p=>ROSTER_ROUTES.reduce((n,r)=>n+(p[r]||0),0);
 function project(list,role='dohu'){
@@ -154,33 +154,101 @@ const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 async function credentials(code){if(!validCode(code))throw Error('부모용 연결 코드를 확인해 주세요.');return {lookup:hex(await digest('raid-lookup-v1:'+code)),key:await crypto.subtle.importKey('raw',await digest('raid-encryption-v1:'+code),'AES-GCM',false,['encrypt','decrypt'])}}
 async function seal(e,key){const iv=crypto.getRandomValues(new Uint8Array(12)),data=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(e.id)},key,enc.encode(JSON.stringify(e)));return {id:e.id,iv:base64(iv),data:base64(new Uint8Array(data))}}
 async function unseal(e,key){try{const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(e.iv),additionalData:enc.encode(e.id)},key,unb64(e.data));const v=JSON.parse(dec.decode(data));return v.id===e.id&&validEvent(v)?v:null}catch{return null}}
-const syncState={dohu:'연결 안 됨',minhu:'연결 안 됨'},syncBusy={},syncTimers={},syncedKeys={},syncAgain={};
-async function req(path,body){const r=await fetch(URL+'/v2/raid/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});if(r.status===404)throw Error('레이드 서버 업데이트 필요');if(!r.ok)throw Error('서버 오류 '+r.status);return r.json()}
-function sync(role){
- const code=codeText(settings().codes[role]);if(!code)return Promise.resolve(false);if(syncBusy[role]){syncAgain[role]=true;return syncBusy[role]}
- const task=(async()=>{syncState[role]='동기화 중…';refreshSync();
- let changed=false;
- try{const {lookup,key}=await credentials(code);const remote=new Set();let cursor='',pages=0,unreadable=0;const before=events()[role]||{};do{const r=await req('pull',{key:lookup,cursor});if(!Array.isArray(r.events))throw Error('서버 응답을 확인해 주세요.');for(const e of r.events){const val=await unseal(e,key);if(val){if(!before[val.id])changed=true;merge(role,[val]);remote.add(e.id)}else unreadable++}cursor=r.cursor||'';if(++pages>100)throw Error('기록이 많아요. 다시 동기화하세요.')}while(cursor);
- const local=Object.values(events()[role]||{}).filter(e=>!remote.has(e.id)&&!syncedKeys[role]?.has(e.id));let sent=0;for(let i=0;i<local.length;){const batch=[];let bytes=0;while(i<local.length&&batch.length<8){const e=await seal(local[i],key),n=e.data.length+180;if(batch.length&&bytes+n>480000)break;batch.push(e);bytes+=n;i++}await req('push',{key:lookup,events:batch});syncedKeys[role]||=new Set();batch.forEach(e=>syncedKeys[role].add(e.id));sent+=batch.length}
- const p=profile(role),n=p.roster.reduce((a,m)=>a+m.count,0);
- syncState[role]=unreadable?'일부 기록 판독 불가 · ':'';syncState[role]+=n?'동기화 확인 · '+p.roster.length+'종 '+n+'마리':'연결됨 · 포획 기록 0마리';
- if(sent)syncState[role]+=' · 저장 완료, 다른 기기 반영 대기';
- if(!unreadable){const now=settings();if(now.accounts?.[role]&&codeText(now.codes[role])===code&&now.verifiedAccounts?.[role]!==now.accounts[role]){now.verifiedAccounts={...now.verifiedAccounts,[role]:now.accounts[role]};saveSettings(now)}}
- return unreadable===0;
- }catch(e){syncState[role]='로컬 보존 · '+(e.message||'연결 대기');return false}finally{refreshSync();if(changed&&root&&!battle&&!busy){const c=root.querySelector('.raidUnifiedList');if(c)renderCollection(c.dataset.collectionRole);else if(parentUnlocked&&root.querySelector('[data-study-current="'+role+'"]'))renderStudyStats(role);else if(root.querySelector('.raidRaidLobby')&&!root.querySelector('.raidAccountForm'))renderLobby()}}
- })();syncBusy[role]=task;task.finally(()=>{if(syncBusy[role]===task){delete syncBusy[role];if(syncAgain[role]){delete syncAgain[role];scheduleSync(role)}}});return task;
+// V126: retain the existing Worker API, but separate uploads from expensive
+// full KV scans. Persist acknowledgement IDs and the scan cooldown per account.
+const syncState={dohu:'연결 안 됨',minhu:'연결 안 됨'},syncBusy={},syncTimers={},syncAgain={},syncModes={},syncFullRuns={},syncMetaCache={};
+const SYNC_META='familyRaidSyncMetaV1:',PULL_PAGE_MS=15*60*1000,PUSH_DELAY_MS=8000,AUTO_TICK_MS=60000;
+function readSyncMeta(role,lookup){
+ const disk=read(SYNC_META+role,{}),mem=syncMetaCache[role],d=disk?.lookup===lookup?disk:null,m=mem?.lookup===lookup?mem:null;
+ const old=m&&(!d||(m.updatedAt||0)>=(d.updatedAt||0))?m:d;
+ const known=new Set([...(Array.isArray(d?.acked)?d.acked:[]),...(Array.isArray(m?.acked)?m.acked:[])].filter(x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(x)));
+ return {lookup,initialized:old?.initialized===true,lastPull:Number(old?.lastPull)||0,nextPull:Number(old?.nextPull)||0,retryUntil:Number(old?.retryUntil)||0,failures:Math.max(0,Number(old?.failures)||0),lastPages:Math.max(1,Number(old?.lastPages)||1),acked:[...known]};
 }
-function scheduleSync(role){clearTimeout(syncTimers[role]);syncTimers[role]=setTimeout(()=>sync(role),600)}
+function saveSyncMeta(role,meta){
+ const next={...meta,updatedAt:Date.now(),acked:[...new Set(meta.acked)]};
+ syncMetaCache[role]=next;try{localStorage.setItem(SYNC_META+role,JSON.stringify(next))}catch(e){console.warn('Sync checkpoint not persisted',e)}
+}
+function autoSyncRoles(){const active=activeRole();return active?[active]:ROLES.filter(r=>!!settings().codes[r])}
+function nextPullDelay(pages){return PULL_PAGE_MS*Math.max(1,pages)}
+async function req(path,body){const r=await fetch(URL+'/v2/raid/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});if(r.status===404)throw Error('레이드 서버 업데이트 필요');if(!r.ok){const e=Error('서버 오류 '+r.status);e.status=r.status;throw e}return r.json()}
+function sync(role,mode='full'){
+ if(!ROLES.includes(role))return Promise.resolve(false);
+ const code=codeText(settings().codes[role]);if(!code)return Promise.resolve(false);
+ if(syncBusy[role]){
+  if(mode==='full'&&syncModes[role]!=='full'){const n=syncFullRuns[role]||0;return syncBusy[role].then(ok=>(syncFullRuns[role]||0)>n?ok:sync(role,'full'))}
+  if(mode!=='full')syncAgain[role]=true;return syncBusy[role]
+ }
+ syncModes[role]=mode;
+ const task=(async()=>{
+ let changed=false,meta=null,full=false,unreadable=0,pages=0;
+ const assertConnection=()=>{if(codeText(settings().codes[role])!==code)throw Error('계정 연결이 변경되었어요.')};
+ try{
+  const {lookup,key}=await credentials(code);assertConnection();meta=readSyncMeta(role,lookup);
+  const now=Date.now(),auto=mode!=='full';
+  if(auto&&now<meta.retryUntil)return false;
+  // The very first scan must reconcile V125 and older local data before
+  // uploading it. Later writes are sent directly without any KV list/read.
+  full=!auto||!meta.initialized||now>=meta.nextPull;syncModes[role]=full?'full':'push';if(full)syncFullRuns[role]=(syncFullRuns[role]||0)+1;
+  const acked=new Set(meta.acked);
+  let local=Object.values(events()[role]||{}).filter(e=>!acked.has(e.id));
+  if(!full&&!local.length){
+   if(syncState[role]==='연결 안 됨'){syncState[role]='연결됨 · 다음 자동 조회 대기';refreshSync()}
+   return true
+  }
+  syncState[role]=full?'동기화 중…':'새 기록 저장 중…';refreshSync();
+  if(full){
+   let cursor='';const before=events()[role]||{};
+   do{
+    assertConnection();const r=await req('pull',{key:lookup,cursor});assertConnection();
+    if(!Array.isArray(r.events))throw Error('서버 응답을 확인해 주세요.');
+    for(const envelope of r.events){const val=await unseal(envelope,key);if(val){assertConnection();if(!before[val.id])changed=true;merge(role,[val]);acked.add(val.id)}else unreadable++}
+    cursor=r.cursor||'';if(++pages>100)throw Error('기록이 많아요. 다시 동기화하세요.')
+   }while(cursor);
+   meta.initialized=true;meta.lastPull=Date.now();meta.lastPages=pages;meta.nextPull=meta.lastPull+nextPullDelay(pages);
+   meta.acked=[...acked];saveSyncMeta(role,meta);
+   local=Object.values(events()[role]||{}).filter(e=>!acked.has(e.id))
+  }
+  let sent=0;
+  for(let i=0;i<local.length;){
+   const batch=[];let bytes=0;
+   while(i<local.length&&batch.length<8){const e=await seal(local[i],key),n=e.data.length+180;if(batch.length&&bytes+n>480000)break;batch.push(e);bytes+=n;i++}
+   assertConnection();await req('push',{key:lookup,events:batch});assertConnection();
+   batch.forEach(e=>acked.add(e.id));sent+=batch.length;meta.acked=[...acked];saveSyncMeta(role,meta)
+  }
+  meta.failures=0;meta.retryUntil=0;saveSyncMeta(role,meta);
+  if(full){
+   const p=profile(role),n=p.roster.reduce((a,m)=>a+m.count,0);
+   syncState[role]=(unreadable?'일부 기록 판독 불가 · ':'')+(n?'동기화 확인 · '+p.roster.length+'종 '+n+'마리':'연결됨 · 포획 기록 0마리');
+   if(!unreadable){const now=settings();if(now.accounts?.[role]&&codeText(now.codes[role])===code&&now.verifiedAccounts?.[role]!==now.accounts[role]){now.verifiedAccounts={...now.verifiedAccounts,[role]:now.accounts[role]};saveSettings(now)}}
+  }else syncState[role]='새 기록 저장 완료 · 자동 조회 대기';
+  if(sent&&full)syncState[role]+=' · 저장 완료, 다른 기기 반영 대기';
+  return unreadable===0
+ }catch(e){
+  if(meta&&codeText(settings().codes[role])===code){
+   meta.failures=Math.min(10,meta.failures+1);
+   const limited=e.status===429||e.status===503,base=limited?15*60000:2*60000,cap=limited?60*60000:30*60000;
+   meta.retryUntil=Date.now()+Math.min(cap,base*2**(meta.failures-1));saveSyncMeta(role,meta)
+  }
+  syncState[role]='로컬 보존 · '+(e.message||'연결 대기')+' · 자동 재시도 대기';return false
+ }finally{
+  refreshSync();if(changed&&root&&!battle&&!busy){const c=root.querySelector('.raidUnifiedList');if(c)renderCollection(c.dataset.collectionRole);else if(parentUnlocked&&root.querySelector('[data-study-current="'+role+'"]'))renderStudyStats(role);else if(root.querySelector('.raidRaidLobby')&&!root.querySelector('.raidAccountForm'))renderLobby()}
+ }
+ })();syncBusy[role]=task;task.finally(()=>{if(syncBusy[role]===task){delete syncBusy[role];delete syncModes[role];if(syncAgain[role]){delete syncAgain[role];scheduleSync(role,'push')}}});return task
+}
+function scheduleSync(role,reason='auto'){
+ if(!ROLES.includes(role)||!settings().codes[role])return;
+ clearTimeout(syncTimers[role]);syncTimers[role]=setTimeout(()=>{delete syncTimers[role];return sync(role,'auto')},reason==='push'?PUSH_DELAY_MS:600)
+}
 function studySummaryText(role,p=profile(role)){const st=p.study.totals,tn=roleTuning(role),summary=st.n?('누적 '+st.n+'문제 · 정답률 '+Math.round(st.ok*100/st.n)+'% · 평균 '+(st.ms/st.n/1000).toFixed(1)+'초 · 오답 '+st.w+'회'):'아직 레이드 풀이 기록이 없어요.';return summary+(tn.counterScale!==1||tn.attackScale!==1?' · 반격 '+Math.round(tn.counterScale*100)+'% · 공격 '+Math.round(tn.attackScale*100)+'%':'')}
 function refreshSync(){if(!root)return;for(const role of ROLES){const el=root.querySelector('[data-raid-sync="'+role+'"]');if(el)el.textContent=syncState[role];const recovery=root.querySelector('[data-legacy-recovery="'+role+'"]');if(recovery)recovery.hidden=!needsLegacyRecovery(role);const owned=root.querySelector('[data-parent-owned="'+role+'"]'),study=root.querySelector('[data-parent-study="'+role+'"]');if(owned||study){const p=profile(role);if(owned)owned.textContent='보유 '+p.roster.length+'종 '+p.roster.reduce((n,m)=>n+m.count,0)+'마리';if(study)study.textContent=studySummaryText(role,p)}
  const subject=root.querySelector('[data-config-subject="'+role+'"]'),level=root.querySelector('[data-config-level="'+role+'"]');
  if(subject||level){const cfg=roleDifficulty(role);if(subject)subject.value=cfg.subject;if(level)level.value=String(cfg.level)}
  }}
-window.addEventListener('online',()=>ROLES.forEach(scheduleSync));window.addEventListener('storage',e=>{if(e.key?.startsWith(STORE))refreshSync()});
-setInterval(()=>{if(!document.hidden)ROLES.forEach(sync)},60000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)ROLES.forEach(scheduleSync)});
-window.addEventListener('focus',()=>ROLES.forEach(scheduleSync));
-setTimeout(()=>ROLES.forEach(scheduleSync),1000);
+window.addEventListener('online',()=>autoSyncRoles().forEach(scheduleSync));window.addEventListener('storage',e=>{if(e.key?.startsWith(STORE))refreshSync()});
+setInterval(()=>{if(!document.hidden)autoSyncRoles().forEach(r=>sync(r,'auto'))},AUTO_TICK_MS);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoSyncRoles().forEach(scheduleSync)});
+window.addEventListener('focus',()=>autoSyncRoles().forEach(scheduleSync));
+setTimeout(()=>autoSyncRoles().forEach(scheduleSync),1000);
 
 function art(m){const el=$r('img','raidArt');el.alt=m.name;el.draggable=false;el.src=catchImage(m.id);el.onerror=()=>{el.onerror=()=>{el.removeAttribute('src')};el.src='https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/'+m.id+'.png'};return el}
 const random=n=>Math.floor(Math.random()*n),pick=a=>a[random(a.length)],range=(a,b)=>a+random(b-a+1);
@@ -284,7 +352,7 @@ function shell(title,onSettings=null){if(title!=='기기 연결 · 부모 설정
 function lockZoom(){const meta=document.querySelector('meta[name="viewport"]');if(meta){oldViewport=meta.content;meta.content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover'}root.addEventListener('gesturestart',e=>e.preventDefault(),{passive:false});root.addEventListener('gesturechange',e=>e.preventDefault(),{passive:false});root.addEventListener('touchmove',e=>{if(e.touches.length>1&&e.cancelable)e.preventDefault()},{passive:false})}
 function openRoot(){if(root)return false;root=$r('div','familyRaid');root.setAttribute('role','dialog');document.body.append(root);lockZoom();session++;return true}
 function open(){if(parentMode()){openSettings();return}if(!openRoot())return;root.setAttribute('aria-label',raidTitle());settingsBack=null;resetRaidSelection();if(!raidRoles().length){requestSettings(renderLobby);return}renderLobby();raidRoles().forEach(scheduleSync)}
-function openCollection(role){if(!role&&activeRole())role=activeRole();if(!root&&!openRoot())return;root.setAttribute('aria-label','아이별 통합 포획 목록');renderCollection(ROLES.includes(role)?role:null);ROLES.forEach(scheduleSync)}
+function openCollection(role){if(!role&&activeRole())role=activeRole();if(!root&&!openRoot())return;root.setAttribute('aria-label','아이별 통합 포획 목록');renderCollection(ROLES.includes(role)?role:null);autoSyncRoles().forEach(scheduleSync)}
 function close(){if(battle&&battle.phase==='battle')flushStudy(battle);parentUnlocked=false;session++;traitObserver?.disconnect();traitObserver=null;ready={};rosterScroll={};stopAttacks();battle=null;root?.remove();root=null;busy=false;previewBusy=false;const meta=document.querySelector('meta[name="viewport"]');if(meta&&oldViewport!==null)meta.content=oldViewport;oldViewport=null;window.speechSynthesis?.cancel()}
 function renderCollection(role,back=null){if(!root)return;if(activeRole()&&deviceMode()==='personal')role=activeRole();const body=shell(role?NAMES[role]+'의 통합 포획 목록':'통합 포획 목록');const controls=$r('div','raidLobbyControls');controls.append(...ROLES.filter(r=>deviceMode()==='shared'||!activeRole()||r===activeRole()).map(r=>button(NAMES[r],()=>renderCollection(r,back))),button('부모 설정',()=>requestSettings(()=>renderCollection(role,back))));body.append(controls);
  if(!role){const grid=$r('div','raidRosterGrid');for(const r of ROLES){const p=profile(r);const c=button(NAMES[r]+' · '+p.roster.length+'종 '+p.roster.reduce((n,m)=>n+m.count,0)+'마리',()=>{offerLegacy(r);renderCollection(r,back)},'raidPrimary');grid.append(c)}body.append(grid);if(back)body.append(button('↩ 레이드 메뉴',back));root.append(body);return}
@@ -454,7 +522,7 @@ function pairEnvelope(m){return {id:m.id,iv:'AAAAAAAAAAAAAAAA',data:base64(enc.e
 async function pairPost(n,m){await req('push',{key:await pairLookup(n),events:[pairEnvelope(m)]})}
 async function pairRead(n){let cursor='',items=[],pages=0;do{const r=await req('pull',{key:await pairLookup(n),cursor});for(const e of r.events||[]){try{const m=JSON.parse(dec.decode(unb64(e.data)));if(m.id===e.id&&m.exp>Date.now()&&m.exp<Date.now()+pairTTL+60000)items.push(m)}catch{}}cursor=r.cursor||''}while(cursor&&++pages<5);return items}
 function canChangeCode(role){return Object.values(events()[role]||{}).every(e=>e.kind==='avatar'||e.kind==='raidConfig'||(e.kind==='import'&&!e.items.length))}
-function linkCode(role,value){const now=settings();value=codeText(value);if(!validCode(value))throw Error('연결 코드를 확인해 주세요.');if(now.codes[role]&&codeText(now.codes[role])!==value&&!canChangeCode(role))throw Error('기존 기록이 있는 프로필은 연결을 바꾸지 않도록 보호했어요.');if(ROLES.some(r=>r!==role&&codeText(now.codes[r])===value))throw Error('두 아이는 서로 다른 코드를 사용해야 해요.');if(codeText(now.codes[role])!==value)delete syncedKeys[role];now.codes[role]=value;saveSettings(now)}
+function linkCode(role,value){const now=settings();value=codeText(value);if(!validCode(value))throw Error('연결 코드를 확인해 주세요.');if(now.codes[role]&&codeText(now.codes[role])!==value&&!canChangeCode(role))throw Error('기존 기록이 있는 프로필은 연결을 바꾸지 않도록 보호했어요.');if(ROLES.some(r=>r!==role&&codeText(now.codes[r])===value))throw Error('두 아이는 서로 다른 코드를 사용해야 해요.');if(codeText(now.codes[role])!==value)delete syncMetaCache[role];now.codes[role]=value;saveSettings(now)}
 function pairingPanel(role,card){
  const block=$r('div','raidSetting'),hint=$r('p','','숫자 6자리로 기기 연결 (10분 유효)');block.append(hint);
  const number=$r('input');number.inputMode='numeric';number.maxLength=6;number.placeholder='연결할 새 기기의 숫자 6자리';
@@ -482,8 +550,9 @@ function openSettings(){requestSettings(close)}
 function renderParentGate(){if(!root)return;const body=shell('부모 확인');body.classList.add('raidParentGate');const q=parentQuestion(),card=$r('div','raidParentCard');card.append($r('h2','','부모님만 설정할 수 있어요'),$r('strong','raidParentMath',q.a+' × '+q.b+' = ?'));const input=$r('input');input.type='text';input.inputMode='numeric';input.autocomplete='off';input.maxLength=3;input.placeholder='정답 입력';input.setAttribute('aria-label','부모 확인 곱셈 정답');const note=$r('p','raidParentNote','');const verify=()=>{if(/^\d+$/.test(input.value.trim())&&Number(input.value)===q.answer){parentUnlocked=true;renderSettings()}else{note.textContent='다시 확인해 주세요.';input.value=''}};input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();verify()}};card.append(input,button('설정 열기',verify,'raidPrimary'),note,button('취소',()=>{const back=settingsBack;settingsBack=null;parentUnlocked=false;(back||close)()}));body.append(card);root.append(body)}
 
 async function accountRequest(action,body){const r=await fetch(URL+'/v3/account/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});let data={};try{data=await r.json()}catch{}if(r.status===404)throw Error('Cloudflare 로그인 서버 업데이트가 필요해요.');if(!r.ok)throw Error(data.error||'로그인 연결 오류 '+r.status);return data}
-function accountPanel(role,card){const cfg=settings(),existing=cfg.accounts?.[role];if(existing){const connected=$r('div','raidConnectedAccount');connected.append($r('strong','','✓ '+existing),$r('small','','계정 연결됨 · 자동 동기화'));card.append(connected);return}const form=$r('div','raidAccountForm');form.append($r('strong','',existing?'로그인: '+existing:'아이디 · 6자리 코드'));const id=$r('input');id.placeholder='가족 전용 아이디 (영문·숫자)';id.autocomplete='username';id.maxLength=40;id.value=existing||'';const pin=$r('input');pin.type='password';pin.inputMode='numeric';pin.autocomplete='current-password';pin.maxLength=6;pin.placeholder='숫자 6자리 코드';const out=$r('p','raidAccountStatus','');const login=button('로그인',()=>run(false),'raidPrimary'),register=button('처음 등록',()=>run(true));async function run(create){try{login.disabled=register.disabled=true;const username=id.value.trim().toLowerCase(),code=pin.value.trim();if(!/^[a-z0-9][a-z0-9_-]{3,39}$/.test(username)||!/^\d{6}$/.test(code))throw Error('아이디는 영문·숫자 4자 이상, 코드는 숫자 6자리로 입력하세요.');const current=settings();if(current.accounts?.[role]&&current.accounts[role]!==username)throw Error('기존 계정 보호를 위해 다른 아이디로 변경할 수 없어요.');if(ROLES.some(r=>r!==role&&current.accounts?.[r]===username))throw Error('두 아이의 아이디는 달라야 해요.');if(create&&current.accounts?.[role])throw Error('이미 등록한 계정이에요. 로그인으로 연결하세요.');if(create&&!confirm('이 기기의 '+NAMES[role]+' 기록을 새 계정에 연결할까요? 기존 포획 기록은 삭제되지 않아요.'))return;if(create&&deviceMode()!=='shared'&&!ROLES.some(importedHere)&&legacyItems().length&&confirm('기존 공용 포획 기록이 '+NAMES[role]+'의 기록이라면 가져올까요?'))importExisting(role);let legacy=codeText(settings().codes[role]);if(create&&!validCode(legacy)){legacy=codeText(generateCode());linkCode(role,legacy)}out.textContent='연결 중…';const result=await accountRequest(create?'register':'login',{username,pin:code,role,...(create?{code:legacy}:{})});if(!validCode(result.code)||result.role!==role)throw Error('다른 아이의 계정이거나 잘못된 응답이에요.');const now=settings();if(now.codes[role]&&codeText(now.codes[role])!==result.code){if(now.accounts?.[role])throw Error('기존 계정 기록과 연결이 달라요. 기록 보호를 위해 중단했어요.');if(!confirm('이 기기의 기존 '+NAMES[role]+' 기록을 로그인한 계정과 병합할까요? 기존 기록은 지우지 않아요.'))return;clearTimeout(syncTimers[role]);if(syncBusy[role])await syncBusy[role];clearTimeout(syncTimers[role]);delete syncAgain[role];delete syncedKeys[role]}if(ROLES.some(r=>r!==role&&codeText(now.codes[r])===result.code))throw Error('두 아이의 기록을 하나의 계정에 연결할 수 없어요.');now.codes[role]=result.code;now.accounts={...now.accounts,[role]:username};if(now.deviceMode!=='shared'&&now.active!=='parent')now.active=role;saveSettings(now);applyDeviceMode();pin.value='';await sync(role);if(root)renderSettings()}catch(e){out.textContent=e.message}finally{login.disabled=register.disabled=false}}form.append(id,pin,login,register,out);card.append(form)}
+function accountPanel(role,card){const cfg=settings(),existing=cfg.accounts?.[role];if(existing){const connected=$r('div','raidConnectedAccount');connected.append($r('strong','','✓ '+existing),$r('small','','계정 연결됨 · 자동 동기화'));card.append(connected);return}const form=$r('div','raidAccountForm');form.append($r('strong','',existing?'로그인: '+existing:'아이디 · 6자리 코드'));const id=$r('input');id.placeholder='가족 전용 아이디 (영문·숫자)';id.autocomplete='username';id.maxLength=40;id.value=existing||'';const pin=$r('input');pin.type='password';pin.inputMode='numeric';pin.autocomplete='current-password';pin.maxLength=6;pin.placeholder='숫자 6자리 코드';const out=$r('p','raidAccountStatus','');const login=button('로그인',()=>run(false),'raidPrimary'),register=button('처음 등록',()=>run(true));async function run(create){try{login.disabled=register.disabled=true;const username=id.value.trim().toLowerCase(),code=pin.value.trim();if(!/^[a-z0-9][a-z0-9_-]{3,39}$/.test(username)||!/^\d{6}$/.test(code))throw Error('아이디는 영문·숫자 4자 이상, 코드는 숫자 6자리로 입력하세요.');const current=settings();if(current.accounts?.[role]&&current.accounts[role]!==username)throw Error('기존 계정 보호를 위해 다른 아이디로 변경할 수 없어요.');if(ROLES.some(r=>r!==role&&current.accounts?.[r]===username))throw Error('두 아이의 아이디는 달라야 해요.');if(create&&current.accounts?.[role])throw Error('이미 등록한 계정이에요. 로그인으로 연결하세요.');if(create&&!confirm('이 기기의 '+NAMES[role]+' 기록을 새 계정에 연결할까요? 기존 포획 기록은 삭제되지 않아요.'))return;if(create&&deviceMode()!=='shared'&&!ROLES.some(importedHere)&&legacyItems().length&&confirm('기존 공용 포획 기록이 '+NAMES[role]+'의 기록이라면 가져올까요?'))importExisting(role);let legacy=codeText(settings().codes[role]);if(create&&!validCode(legacy)){legacy=codeText(generateCode());linkCode(role,legacy)}out.textContent='연결 중…';const result=await accountRequest(create?'register':'login',{username,pin:code,role,...(create?{code:legacy}:{})});if(!validCode(result.code)||result.role!==role)throw Error('다른 아이의 계정이거나 잘못된 응답이에요.');const now=settings();if(now.codes[role]&&codeText(now.codes[role])!==result.code){if(now.accounts?.[role])throw Error('기존 계정 기록과 연결이 달라요. 기록 보호를 위해 중단했어요.');if(!confirm('이 기기의 기존 '+NAMES[role]+' 기록을 로그인한 계정과 병합할까요? 기존 기록은 지우지 않아요.'))return;clearTimeout(syncTimers[role]);if(syncBusy[role])await syncBusy[role];clearTimeout(syncTimers[role]);delete syncAgain[role];delete syncMetaCache[role]}if(ROLES.some(r=>r!==role&&codeText(now.codes[r])===result.code))throw Error('두 아이의 기록을 하나의 계정에 연결할 수 없어요.');now.codes[role]=result.code;now.accounts={...now.accounts,[role]:username};if(now.deviceMode!=='shared'&&now.active!=='parent')now.active=role;saveSettings(now);applyDeviceMode();pin.value='';await sync(role);if(root)renderSettings()}catch(e){out.textContent=e.message}finally{login.disabled=register.disabled=false}}form.append(id,pin,login,register,out);card.append(form)}
 function renderSettings(){if(!root||!parentUnlocked)return;const body=shell('기기 연결 · 부모 설정');const cfg=settings(),layout=$r('div','raidRosterGrid raidSettingsGrid'+(deviceMode()==='personal'?' raidSettingsPersonal':' raidSettingsShared'));const kind=$r('div','raidDeviceChoices');kind.append($r('label','','기기 종류'));const kinds=$r('div','raidModeChoice');for(const [value,label] of [['phone','스마트폰'],['tablet','일반 태블릿'],['large','대형 태블릿']]){const wrap=$r('label'),check=$r('input');check.type='radio';check.name='raidDeviceKind';check.checked=deviceKind()===value;check.onchange=()=>{const now=settings();now.deviceKind=value;if(value!=='large')now.deviceMode='personal';saveSettings(now);resetRaidSelection();applyDeviceMode();renderSettings()};wrap.append(check,document.createTextNode(label));kinds.append(wrap)}kind.append(kinds);body.append(kind);const mode=$r('div','raidModeChoice');for(const [value,label] of [['personal','개인 기기 · 1인'],['shared','공용 태블릿 · 2인']]){const wrap=$r('label'),check=$r('input');check.type='radio';check.name='raidDeviceMode';check.checked=deviceMode()===value;check.disabled=value==='shared'&&deviceKind()!=='large';check.onchange=()=>{if(value==='shared'&&deviceKind()!=='large')return;const now=settings();now.deviceMode=value;saveSettings(now);resetRaidSelection();applyDeviceMode();renderSettings()};wrap.append(check,document.createTextNode(label));mode.append(wrap)}body.append(mode);if(deviceKind()!=='large')body.append($r('small','raidSetupHint','2인 레이드는 대형 공용 태블릿에서만 이용할 수 있어요.'));const configured=(deviceMode()==='shared'||parentMode())?ROLES.every(r=>cfg.accounts?.[r]):activeRole()&&cfg.accounts?.[activeRole()];if(!configured)body.append($r('p','raidSetupHint','원래 기기에서 처음 등록하고, 다른 기기에서는 같은 아이디로 로그인하세요.'));if(deviceMode()==='personal'){const choose=$r('div','raidModeChoice');for(const r of [...ROLES,'parent']){const b=button(r==='parent'?'엄빠':NAMES[r],()=>{const now=settings();now.active=r;saveSettings(now);resetRaidSelection();applyDeviceMode();renderSettings();if(r==='parent')ROLES.forEach(scheduleSync)});b.dataset.parentUser=r;b.classList.toggle('selected',r==='parent'?parentMode():activeRole()===r);b.setAttribute('aria-pressed',String(r==='parent'?parentMode():activeRole()===r));choose.append(b)}body.append($r('label','','사용자'),choose)}
+ body.append($r('small','raidSetupHint','무료 한도 절약: 새 기록은 자동 전송하고, 전체 자동 조회는 기록량에 따라 15분 이상 간격으로 진행해요. 필요하면 지금 동기화를 누르세요.'));
  if(parentMode()){const bar=$r('div','raidParentManagement');bar.append($r('strong','','두 아이 관리'),$r('small','','각 아이의 기존 계정으로 로그인하면 같은 기기에서 두 아이의 학습 통계와 포획 현황을 확인할 수 있어요.'));const refresh=button('두 아이 지금 동기화',async()=>{refresh.disabled=true;try{await Promise.all(ROLES.filter(r=>settings().codes[r]).map(sync))}finally{refresh.disabled=false;refreshSync()}},'raidPrimary');refresh.disabled=!ROLES.some(r=>cfg.codes[r]);refresh.dataset.parentSync='';bar.append(refresh);body.append(bar)}
  for(const role of ROLES){if(deviceMode()==='personal'&&activeRole()&&activeRole()!==role)continue;const card=$r('div','raidSetting');const p=profile(role);const ownedSummary=$r('p','','보유 '+p.roster.length+'종 '+p.roster.reduce((n,m)=>n+m.count,0)+'마리');ownedSummary.dataset.parentOwned=role;card.append($r('h2','',NAMES[role]),ownedSummary);
  const status=$r('small','',syncState[role]);status.dataset.raidSync=role;card.append(status);
@@ -499,7 +568,7 @@ function renderSettings(){if(!root||!parentUnlocked)return;const body=shell('기
  const update=patch=>{try{setRoleConfig(role,patch)}catch(e){alert(e.message);refreshSync()}};
  subject.onchange=()=>update({subject:subject.value});level.onchange=()=>update({level:Number(level.value)});
  const shareDifficulty=button('현재 과목·난이도 모든 기기에 적용',()=>update({subject:subject.value,level:Number(level.value)}));shareDifficulty.dataset.shareDifficulty=role;
- card.append($r('label','','학습 과목'),subject,$r('label','','난이도'),level,shareDifficulty,$r('small','raidStudyHint','변경 시 자동 저장됩니다. 같은 계정으로 연결된 V125 이상 기기에서 동기화 후 적용돼요.'));
+ card.append($r('label','','학습 과목'),subject,$r('label','','난이도'),level,shareDifficulty,$r('small','raidStudyHint','변경 시 새 설정만 자동 저장돼요. 자동 조회는 기록량에 따라 15분 이상 간격으로 진행하며, 바로 확인하려면 해당 기기에서 지금 동기화를 누르세요.'));
  const studySummary=$r('small','raidStudyHint',studySummaryText(role,p));studySummary.dataset.parentStudy=role;
  card.append(studySummary,button('📊 학습 통계 · 백데이터',()=>renderStudyStats(role),'raidStudyOpenBtn'));
  layout.append(card)}
@@ -543,7 +612,7 @@ function renderStudyStats(role='dohu'){
  applyRec.disabled=!rec.ready;applyRec.dataset.applyRec='';
  const resetTune=button('↺ 기본값(100%)',()=>{saveTune({counterScale:1,attackScale:1})});
  const shareTune=button('현재 밸런스 모든 기기에 적용',()=>saveTune({counterScale:Number(cSel.value),attackScale:Number(aSel.value)}));shareTune.dataset.shareTuning='';
- tuneActions.append(applyRec,resetTune,shareTune);tuneCard.append(tuneActions,$r('small','raidStudyHint','연결된 기기에도 자동 동기화됩니다. 반격 시간은 다음 레이드부터 적용돼요.'));
+ tuneActions.append(applyRec,resetTune,shareTune);tuneCard.append(tuneActions,$r('small','raidStudyHint','새 설정만 자동 저장돼요. 다른 기기는 다음 자동 조회 또는 수동 동기화 후 반영하며 반격 시간은 다음 레이드부터 적용돼요.'));
  body.append(tuneCard);
  const subjCard=$r('div','raidSetting');
  subjCard.append($r('h2','','과목별 요약'));
