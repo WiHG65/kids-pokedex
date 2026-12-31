@@ -140,7 +140,7 @@ function makeClient(fetcher,store=new Map()){
   let prior={...a.question(role,{subject,level},[],type),subject,level,hand:true};
   for(let i=0;i<12;i++){
    const next=a.freshQuestion(role,prior,'cooperative',true);
-   assert.equal(next.typeKey,type);assert.equal(next.subject,subject);assert.equal(next.level,level);assert.equal(next.hand,!next.choiceOnly);
+   assert.equal(next.typeKey,type);assert.equal(next.subject,subject);assert.equal(next.level,level);assert.equal(next.hand,!next.choiceOnly&&!next.noHand);
    assert.notEqual(signature(next),signature(prior),'skip must generate a different question');
    prior=next;
   }

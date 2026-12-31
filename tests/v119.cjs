@@ -35,7 +35,7 @@ assert.equal(p2.raidMode(),'cooperative');assert.deepEqual([...p2.raidRoles()],[
 assert(p2.raidTiers('solo').ordinary.hp[0]<p2.raidTiers('cooperative').ordinary.hp[0]);
 cfg=p2.settings();cfg.deviceKind='phone';p2.saveSettings(cfg);assert.equal(p2.deviceMode(),'personal');
 for(let i=0;i<30;i++){const q=p2.parentQuestion();assert.equal(q.answer,q.a*q.b);assert(q.a>=6&&q.a<=12&&q.b>=3&&q.b<=9)}
-const solo={id:'solo-test',roles:['minhu'],mode:'solo',hp:1,phase:'battle',boss:{id:25,name:'피카츄',hp:100,types:['normal'],attack:6,tries:1,catchBase:0,catchAim:0},team:{minhu:m},players:{minhu:{...makePlayer(0),capture:0}},attackCount:0};p2.setBattle(solo);p2.mockCapture();
+const solo={id:'solo-test',roles:['minhu'],mode:'solo',hp:1,phase:'battle',boss:{id:25,name:'피카츄',hp:100,types:['normal'],attack:6,tries:1,catchBase:0,catchAim:0},team:{minhu:m},players:{minhu:{...makePlayer(0),capture:0,ball:{key:'ultra',name:'하이퍼볼',chance:1}}},attackCount:0};p2.setBattle(solo);p2.mockCapture();
 p2.bossAttack();P2.timers.findLast(t=>t.ms===620).fn();assert(solo.players.minhu.hp<100);assert.equal(solo.counterPending,false);
 p2.submit('minhu');P2.timers.findLast(t=>t.ms===620).fn();assert.equal(solo.phase,'capture');
 assert.equal(p2.profile('minhu').xp,35);assert.equal(p2.profile('dohu').xp,0);

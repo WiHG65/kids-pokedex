@@ -453,3 +453,150 @@ html[data-raid-device="shared"] #quizPanel [hidden]{display:none!important}
 .familyRaid .raidBackToTrainer{align-self:flex-start;flex:none;min-height:36px}
 .raidLevelUpShown{animation:none}
 .familyRaid .raidRosterSortHint{color:#a8dfdb;font-weight:700;font-size:clamp(10px,1.5vh,15px)}
+
+/* V130: split tablet pre-raid panes, 3-mon party, growth tiers, chests, visual cues, tracing, capture flee */
+.familyRaid.raidEntryMode .raidEntryHero.raidSplitEntry{width:min(100%,1420px);flex:1;min-height:0;justify-content:flex-start;padding:clamp(8px,1.2vh,14px)}
+.raidSplitEntry .raidSplitGrid{flex:1;min-height:0;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:stretch}
+.raidSplitPane{min-height:0;min-width:0;max-height:66dvh;display:flex;flex-direction:column;border:1px solid #45687e;border-radius:16px;background:#132638;overflow:hidden;touch-action:none}
+.raidSplitPaneBody{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:10px;display:flex;flex-direction:column;gap:8px;touch-action:pan-y}
+.raidSplitPane .raidTrainerCard{border:0;background:transparent;padding:4px;box-shadow:none}
+.raidSplitPane .raidUnifiedList.raidRosterList{max-height:none;overflow:visible;padding-right:0}
+.raidSplitPane .raidAvatarLayout{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;overflow:visible}
+.raidSplitPane .raidAvatarPreviewBox{min-height:190px;max-height:240px}
+.raidSplitPane .raidWardrobePanel{overflow:visible;max-height:none}
+.raidSplitPane .raidWardrobeTabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;overflow:visible}
+.raidSplitPane .raidWardrobeTab{min-height:34px;font-size:12px;padding:4px 6px;white-space:nowrap}
+.raidSplitPane .raidWardrobeGrid{grid-template-columns:repeat(auto-fill,minmax(92px,1fr))}
+.raidTrainerMons{flex-wrap:wrap!important;justify-content:center}
+.raidMiniMore{flex:0 0 auto;padding:4px 8px}
+.raidSplitPane .raidCollectionSummary{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;color:#d6f1ff;padding:6px 8px;background:#1b354b;border-radius:10px}
+.raidSplitPane .raidEvoPaneHolder{display:flex;flex-direction:column;gap:8px}
+.raidPaneSection{display:flex;flex-direction:column;gap:8px}
+.raidStickyBackBar{position:sticky;top:-10px;z-index:10;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-10px -10px 4px;padding:8px 10px;background:#132638f5;border-bottom:1px solid #35586e;backdrop-filter:blur(4px)}
+.raidStickyBackBar strong{font-size:14px;color:#e6f7ff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.familyRaid .raidStickyBack{flex:none;min-height:36px;padding:6px 12px;font-size:13px}
+.raidCollectionWrap{display:flex;flex-direction:column;gap:8px}
+.raidTrainerSubActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.familyRaid .raidTrainerSubActions button{min-height:38px;font-size:13px;padding:6px 8px}
+
+/* Mon cards, corner count, party order, dual types nowrap, XP gradient bar, inline upgrade */
+.raidMon,.raidOwnedCard{position:relative}
+.familyRaid .raidRosterList .raidMon{border:1px solid #5a7e92;color:#fff;border-radius:11px;font-weight:800;cursor:pointer;user-select:none;padding-top:26px;padding-bottom:6px;padding-left:6px;padding-right:6px}
+.raidCardTopRow{position:absolute;top:4px;left:4px;right:4px;display:flex;align-items:flex-start;justify-content:space-between;pointer-events:none;z-index:3;gap:4px}
+.raidPartyOrderBadge{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 6px;border-radius:999px;background:linear-gradient(135deg,#ffd166,#ff8c42);color:#1d2129;font-weight:1000;font-size:13px;border:2px solid #fff3c4;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.raidCountBadge{margin-left:auto;display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:#0e2130e6;color:#e8f8ff;font-size:12px;font-weight:900;border:1px solid #6ab5cf}
+.raidSpecialCorner{display:inline-flex;align-items:center;justify-content:center;font-size:13px;padding:1px 4px;border-radius:999px;background:#3a2757e6;border:1px solid #f7c6ff;color:#fff0ff;box-shadow:0 0 8px rgba(247,198,255,.55)}
+.raidCrownBadge{position:absolute;top:2px;left:50%;transform:translateX(-50%);font-size:18px;line-height:1;filter:drop-shadow(0 2px 3px rgba(0,0,0,.7));z-index:4;pointer-events:none}
+.raidTraitTypes{flex-wrap:nowrap!important;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;max-width:100%;white-space:nowrap}
+.raidTraitTypes::-webkit-scrollbar{display:none}
+.raidTraitType{flex:0 0 auto}
+.raidMonXpBar{position:relative;width:100%;height:17px;border-radius:999px;background:#102230;border:1px solid #486f88;overflow:hidden;margin-top:2px}
+.raidMonXpFill{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,#26c6da,#66e0a3,#ffd166);border-radius:999px;transition:width .25s ease}
+.raidMonXpText{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;height:100%;font-size:10px;font-weight:900;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.85);white-space:nowrap}
+.familyRaid .raidInlineUpgrade{width:100%;min-height:30px;padding:4px 6px;font-size:11px;font-weight:900;border-radius:8px;background:linear-gradient(135deg,#25634f,#1d7c6b);border:1px solid #7ef0cb;color:#ebfff8;margin-top:3px}
+.familyRaid .raidInlineUpgrade:disabled{opacity:.48}
+
+/* Growth visual tiers (Lv.5 / 10 / 15 / 20 / 30) & original special appearance */
+.monTier5{border-color:#7be0ff!important;box-shadow:0 0 0 1px rgba(123,224,255,.45),0 0 10px rgba(80,210,255,.28)}
+.monTier10{border-color:#93f5be!important;box-shadow:0 0 0 1px rgba(147,245,190,.5),0 0 14px rgba(100,240,170,.32)}
+.monTier15{border-color:#ffd166!important;box-shadow:0 0 0 2px rgba(255,209,102,.55),0 0 16px rgba(255,194,68,.38)}
+.monTier20{border-color:#ff9ef0!important;box-shadow:0 0 0 2px rgba(255,158,240,.6),0 0 20px rgba(164,138,255,.45);background:linear-gradient(160deg,#263357,#203b4e 65%,#3b264e)}
+.monTier30{border-color:transparent!important;background:linear-gradient(#1a2d42,#1a2d42) padding-box,linear-gradient(120deg,#ff6b6b,#ffd166,#5ef2a5,#59bfff,#c98bff,#ff6b6b) border-box;border-width:3px!important;background-size:auto,300% 300%;animation:raidRainbowBorder 4.5s linear infinite;box-shadow:0 0 22px rgba(255,209,102,.48)}
+@keyframes raidRainbowBorder{0%{background-position:0 0,0% 50%}100%{background-position:0 0,300% 50%}}
+.raidSpecialMon{position:relative;overflow:hidden}
+.raidSpecialMon::after{content:"";position:absolute;inset:-40% -60%;pointer-events:none;background:linear-gradient(115deg,transparent 35%,rgba(255,235,175,.16) 47%,rgba(215,175,255,.26) 52%,transparent 65%);animation:raidSpecialShimmer 3.6s ease-in-out infinite}
+@keyframes raidSpecialShimmer{0%{transform:translateX(-35%) rotate(8deg)}50%{transform:translateX(35%) rotate(8deg)}100%{transform:translateX(-35%) rotate(8deg)}}
+.raidSpecialMon .raidArt{filter:hue-rotate(18deg) saturate(1.22) drop-shadow(0 0 8px rgba(255,214,255,.55))}
+.raidProjectileTier10{box-shadow:0 0 18px 4px rgba(120,255,210,.8),0 0 34px rgba(255,225,110,.6)!important;filter:brightness(1.25)}
+.raidProjectileSpecial{box-shadow:0 0 20px 6px rgba(242,174,255,.85),0 0 36px rgba(255,234,150,.7)!important}
+.raidSpecialCounts{display:block;font-size:11px;color:#f5d5ff;font-weight:800}
+.raidSpecialBadge{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:900;color:#fff0ff;background:#4c2b66;border:1px solid #f0b3ff;border-radius:99px;padding:2px 7px}
+.familyRaid .raidAwakenBtn{min-height:32px;padding:4px 8px;font-size:11px;background:linear-gradient(135deg,#6f3491,#a8559f);border:1px solid #f4c8ff;color:#fff}
+.raidAwakenedTag{font-size:11px;font-weight:900;color:#ffd6ff}
+.raidSpecialProtect{font-size:10px;color:#e7c6ff;line-height:1.25}
+
+/* Party selection slots & live battle bench strip */
+.raidSelectedSlots{display:flex;flex-wrap:wrap;gap:5px;width:100%}
+.raidSelectedSlot{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:999px;background:#21465c;border:1px solid #76d4c8;color:#ecfffa;font-size:12px;font-weight:800}
+.raidPartyStrip{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:4px;width:100%;flex:none}
+.familyRaid .raidPartyBtn{min-height:32px;padding:3px 5px;border-radius:9px;display:flex;align-items:center;justify-content:center;gap:3px;background:#193146;border:1px solid #4c728c;color:#d9f2ff;font-size:11px;line-height:1.1;min-width:0}
+.familyRaid .raidPartyBtn.active{background:#18615d;border-color:#7ef5d8;color:#fff;box-shadow:inset 0 0 0 1px #7ef5d8}
+.familyRaid .raidPartyBtn.fainted,.familyRaid .raidPartyBtn:disabled.fainted{opacity:.42;filter:grayscale(.7);background:#33242b;border-color:#7a4e5c}
+.raidPartyNum{font-weight:1000;color:#ffd166;flex:none}
+.raidPartyName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:800}
+.raidPartyHp{font-size:10px;color:#c2e8dd;flex:none}
+
+/* Boss difficulty stars & rarity separation */
+.raidBossCardBadges{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:5px;width:100%}
+.raidBossStars{color:#ffd166;font-size:clamp(12px,2vh,22px);font-weight:1000;letter-spacing:.03em;text-shadow:0 1px 4px rgba(0,0,0,.55)}
+.raidBossRareTag{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;font-size:clamp(10px,1.5vh,14px);font-weight:900;background:#59397c;border:1px solid #dfb6ff;color:#fff3ff}
+.raidBossUnlock{color:#b6d9e8;font-weight:700}
+
+/* Mode coding, visual cues, blank box, clock SVG, tracing */
+.raidModeSelect{border-color:#5bc0de!important;background:linear-gradient(180deg,rgba(32,72,98,.42),rgba(19,38,56,.9))}
+.raidModeWrite{border-color:#f6b756!important;background:linear-gradient(180deg,rgba(104,70,22,.36),rgba(25,36,48,.92))}
+.raidModeTrace{border-color:#c08dff!important;background:linear-gradient(180deg,rgba(82,45,112,.42),rgba(25,30,48,.94))}
+.raidModeBadge{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;font-size:clamp(10px,1.5vh,14px);font-weight:900;background:#102536;border:1px solid currentColor;white-space:nowrap;flex:none}
+.raidModeSelect .raidModeBadge{color:#86e3ff}
+.raidModeWrite .raidModeBadge{color:#ffd073}
+.raidModeTrace .raidModeBadge{color:#e4beff}
+.familyRaid .raidQuestion .raidExampleHint{display:block;font-size:clamp(10px,1.55vh,15px);font-weight:800;color:#5b4200;background:#fff4cc;border:1px solid #e0be59;border-radius:7px;padding:2px 6px;line-height:1.2;text-align:center;word-break:keep-all}
+.familyRaid .raidQuestion .raidVisualSub,.familyRaid .raidQuestion .raidQuestionTop>strong{color:#102d33}
+.raidBlankBox{display:inline-flex;align-items:center;justify-content:center;min-width:1.15em;height:1.15em;margin:0 3px;padding:0 4px;border:3px dashed #ffd166;border-radius:9px;background:#443311;color:#fff0a3;font-weight:1000;vertical-align:middle;line-height:1}
+.raidClockWrap{display:flex;justify-content:center;align-items:center;flex:none;margin:2px 0}
+.raidClockSvg{width:clamp(74px,15vh,142px);height:clamp(74px,15vh,142px);filter:drop-shadow(0 3px 8px rgba(0,0,0,.35))}
+.raidCaseCue{font-size:clamp(30px,5.2vh,54px)!important;letter-spacing:.1em}
+.raidWordSlots{display:flex;justify-content:center;gap:6px;flex-wrap:nowrap;margin:2px 0}
+.raidWordSlots .raidSyllable{min-width:clamp(28px,6vw,48px);height:clamp(34px,6vh,54px);font-size:clamp(18px,3vh,32px);text-transform:uppercase}
+.raidTraceCell{background:#f7faff!important;border-color:#b584f7!important;box-shadow:0 0 0 2px rgba(181,132,247,.35)}
+.raidTracePad .raidInkCell{background:#f7faff}
+.raidInlineBlank .raidTraceCell{border:0!important;box-shadow:none;object-fit:contain!important}
+.raidPlayer:has(.raidInlineBlank) .raidWord{min-height:clamp(80px,22vh,180px)!important}
+.raidPlayer:has(.raidInlineBlank) .raidJamoGrid{flex:0 0 clamp(96px,22vh,190px)!important;height:clamp(96px,22vh,190px)!important}
+
+/* Treasure chests & locked wardrobe items */
+.familyRaid .raidChestBtn{min-height:42px;padding:6px 12px;font-weight:900;background:linear-gradient(135deg,#8d5e19,#c88b26);border:2px solid #ffe58f;color:#fff9dc}
+.raidChestGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.raidChestCard{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:10px;border-radius:14px;background:#2a3548;border:2px solid #d4a64a}
+.raidChestCard.raidChestSpecial{background:radial-gradient(ellipse at top,#674285,#253046);border-color:#ffdb78;box-shadow:0 0 14px rgba(255,219,120,.32)}
+.raidChestIcon{font-size:32px;line-height:1}
+.raidChestReward{padding:10px 12px;border-radius:12px;background:#194e3f;border:2px solid #72f2c3;color:#eafff7;font-weight:900;text-align:center;font-size:14px}
+.raidChestCosmetic{display:inline-flex;align-items:center;gap:4px;margin-top:4px}
+.raidChestEmpty{color:#a8c3d4;font-size:13px;text-align:center;padding:16px 8px}
+.familyRaid .raidWardrobeItem.locked{opacity:.58;border-style:dashed;background:#182735;color:#9ab1c2}
+
+/* Capture fled & separate XP summary */
+.raidCaptureFled{opacity:.68;filter:grayscale(.6);transform:scale(.88)}
+.raidCaptureFledLabel{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:6px 14px;border-radius:10px;background:#6d242cf2;border:2px solid #ff9a9e;color:#fff5f5;font-weight:900;font-size:clamp(14px,2vw,24px);text-align:center}
+.raidCaptureXp{display:block;font-size:12px;color:#bcecd9;font-weight:700;text-align:center;line-height:1.35}
+
+/* Study stats view tabs & tuning */
+.raidStudyViewTabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.familyRaid .raidStudyViewTabs button{min-height:36px;padding:5px 10px;font-size:13px}
+.familyRaid .raidStudyViewTabs button.active,.familyRaid .raidStudyViewTabs button[aria-pressed="true"]{background:#1e7a72;border-color:#7ef5d8;color:#fff}
+.raidStudyHint{display:block;color:#b8d7e8;font-size:12px;line-height:1.35}
+.raidTuningGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.raidTuningField{display:flex;flex-direction:column;gap:4px;font-size:13px}
+
+/* Compact phone safety so solo QWERTY + clock stay inside one viewport */
+@media(max-height:620px){
+ .raidClockSvg{width:clamp(54px,12vh,88px);height:clamp(54px,12vh,88px)}
+ .familyRaid .raidQuestion .raidExampleHint{font-size:10px;padding:1px 5px}
+ .raidPartyStrip .raidPartyBtn{min-height:24px;padding:2px 4px;font-size:10px}
+ .raidModeBadge{font-size:10px;padding:1px 5px}
+ .familyRaid.raidSolo.raidBattleScreen .raidQuestion{padding:4px 6px;gap:2px}
+ .familyRaid.raidSolo.raidBattleScreen .raidFeedback{min-height:1.25em;padding:2px 6px;font-size:12px}
+ .familyRaid.raidSolo.raidBattleScreen .raidBoss{padding:4px 8px;gap:2px}
+ .familyRaid.raidSolo.raidBattleScreen .raidQwertyRow .raidKey{min-height:0;height:100%;padding:0;font-size:12px}
+ .familyRaid.raidSolo.raidBattleScreen .raidWordSlots .raidSyllable{height:24px;min-width:26px;font-size:14px}
+ .familyRaid.raidSolo.raidBattleScreen .raidEmojiCue{font-size:20px;line-height:1.05}
+}
+@media(max-width:760px){
+ .raidSplitEntry .raidSplitGrid{grid-template-columns:minmax(0,1fr)}
+ .raidSplitPane{max-height:none}
+ .raidTuningGrid{grid-template-columns:minmax(0,1fr)}
+}
+@media(prefers-reduced-motion:reduce){
+ .monTier30,.raidSpecialMon::after{animation:none}
+ .raidMonXpFill{transition:none}
+}

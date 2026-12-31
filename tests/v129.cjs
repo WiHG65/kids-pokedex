@@ -164,7 +164,7 @@ function makeClient(fetcher,store=new Map()){
  a.setRoleConfig('minhu',{subject:'math',questionTypes:['math:seq']});
  for(let i=0;i<80;i++){
   const q=a.freshQuestion('minhu',null,'cooperative');
-  assert.equal(q.typeKey,'math:seq');const ns=q.visual.split(' → ');assert.equal(Number(ns[1]),Number(ns[0])+1);assert.equal(Number(ns[2]),Number(ns[1])+1);assert.equal(Number(q.answer),Number(ns[2])+1);assert.equal(ns[3],'?');
+  assert.equal(q.typeKey,'math:seq');const ns=q.visual.split(' → ');assert.equal(Number(ns[1]),Number(ns[0])+1);assert.equal(Number(ns[2]),Number(ns[1])+1);assert.equal(Number(q.answer),Number(ns[2])+1);assert.equal(ns[3],'□');
   assert.equal(a.freshQuestion('dohu',null,'solo').typeKey,'logic:pattern');
  }
  assert(!a.validEvent({id:'bad',at:1,kind:'raidConfig',config:{questionTypes:[]}}));
@@ -190,7 +190,7 @@ function makeClient(fetcher,store=new Map()){
  const player={correct:0,energy:0,hp:100,maxHp:100,q,input:q.answer,wrong:0,qAt:Date.now(),locked:false};
  const battle={id:'link-battle',phase:'battle',mode:'solo',roles:['minhu'],team:{minhu:fixture},players:{minhu:player},study:{},boss:{id:1,name:'fixture',types:['normal'],hp:100,tier:'ordinary',tries:3},hp:100};
  a.setBattle(battle);a.submit('minhu');assert.equal(battle.hp,100);assert.equal(player.correct,0);assert.equal(player.q.linkStage,2);assert.equal(player.q.answer,q.word[0].toUpperCase());assert(a.raidQuestionSpeech(player.q,false).text.includes('첫 알파벳'));
- player.input=player.q.answer;a.submit('minhu');C.timers.findLast(t=>t.ms===620).fn();assert.equal(player.correct,1);assert.equal(battle.hp,100-Math.round(a.damageFor(a.raidAttackPower(1,0,1,1),1)*1.25));
+ player.input=player.q.answer;a.submit('minhu');C.timers.findLast(t=>t.ms===620).fn();assert.equal(player.correct,1);assert.equal(battle.hp,100-Math.round(a.damageFor(a.raidAttackPower(1,0,1,1,1.2),1)*1.25));
  // Inline canvas in the actual missing jamo slot, separate from other child's state.
  const mk=role=>({...player,input:'',correct:0,locked:false,ink:null,inkHistory:[],q:{...a.question(role,{subject:'hangul',level:1},[],'hangul:jamo'),subject:'hangul',hand:true,level:1}});
  const co={...battle,id:'hand-battle',mode:'cooperative',roles:['dohu','minhu'],team:{dohu:fixture,minhu:fixture},players:{dohu:mk('dohu'),minhu:mk('minhu')}};
@@ -202,7 +202,9 @@ function makeClient(fetcher,store=new Map()){
  a.setBattle({...battle,id:'capture-battle',phase:'capture',players:{minhu:{capture:0,ball:{key:'great',name:'슈퍼볼',chance:.20},boost:true}},boss:{id:3,name:'fixture',tier:'legendary',tries:1}});
  const p=a.getBattle().players.minhu;
  assert.equal(+a.raidCaptureMax('minhu',p).toFixed(2),.45);assert(a.raidAimChance(.45,1)>a.raidAimChance(.45,0));
- assert.equal(a.profile('minhu').items,1);a.mockCapture();a.capture('minhu',1);C.timers.findLast(t=>t.ms===1250).fn();assert(p.caught);assert(a.profile('minhu').roster.some(m=>m.id===3));assert(a.profile('minhu').items>=1,'last guarantee does not consume item');assert.equal(a.profile('minhu').level,5);
+ assert.equal(a.profile('minhu').items,1);a.mockCapture();const realRandom=Math.random;Math.random=()=>0.99;try{a.capture('minhu',1);assert.equal(a.profile('minhu').items,0,'last throw consumes boost item');C.timers.findLast(t=>t.ms===1250).fn();assert.equal(p.fled,true);assert(!p.caught);assert(!a.profile('minhu').roster.some(m=>m.id===3))}finally{Math.random=realRandom}
+ const winCap={...battle,id:'capture-win-battle',phase:'capture',players:{minhu:{capture:0,ball:{key:'great',name:'슈퍼볼',chance:.20},boost:false}},boss:{id:3,name:'fixture',tier:'legendary',tries:1}};
+ a.setBattle(winCap);const wp=a.getBattle().players.minhu;Math.random=()=>0.01;try{a.capture('minhu',1);C.timers.findLast(t=>t.ms===1250).fn();assert(wp.caught);assert(a.profile('minhu').roster.some(m=>m.id===3));assert.equal(a.profile('minhu').level,5)}finally{Math.random=realRandom}
 
  // A non-final throw consumes exactly one decision, regardless of outcome; the reward is at most one.
  const beforeItems=a.profile('minhu').items;

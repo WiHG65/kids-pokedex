@@ -203,15 +203,15 @@ function makeClient(fetcher){
   change(P,'[data-tuning-field="attackScale"]',0.85);
   await queued(P);await D.api.sync('dohu');await T.api.sync('dohu');
   tuning(D,'dohu',1.4,0.85);tuning(T,'dohu',1.4,0.85);
-  assert.equal(T.api.counterScaleFor(['dohu','minhu']),1.2);
+  assert.equal(T.api.counterScaleFor(['dohu','minhu']),1.4);
   assert.deepEqual(plain(D.api.studyExportData('dohu').difficulty),{subject:'math',level:1});
   assert.deepEqual(plain(D.api.studyExportData('dohu').tuning),{counterScale:1.4,attackScale:0.85});
   // Both recommendation and reset buttons now send their values to the child.
   P.bodyEl.querySelector('[data-study-role-tab="minhu"]').onclick();
   const rec=P.bodyEl.querySelector('[data-apply-rec]');assert(!rec.disabled);rec.onclick();
   await queued(P);await M.api.sync('minhu');tuning(M,'minhu',1.4,1.2);
-  P.bodyEl.querySelectorAll('button').find(b=>b.textContent==='↺ 기본값(100%)').onclick();
-  await queued(P);await M.api.sync('minhu');tuning(M,'minhu',1,1);
+  P.bodyEl.querySelectorAll('button').find(b=>b.textContent==='↺ 기본값(140%·120%)').onclick();
+  await queued(P);await M.api.sync('minhu');tuning(M,'minhu',1.4,1.2);
   tuning(D,'dohu',1.4,0.85);
 
   // Edits while offline survive, then merge per field without reverting unrelated
