@@ -142,7 +142,7 @@ function makeClient(fetcher){
       seenKeys.add(q.typeKey);
     }
   }
-  for(const k of ['math:count','math:calc','math:blank','hangul:jamo','hangul:word','english:match','english:next','english:word'])assert(seenKeys.has(k),`missing ${k}`);
+  for(const k of ['math:count','math:calc','math:blank','hangul:jamo','hangul:emoji','english:case','english:recognize','english:link'])assert(seenKeys.has(k),`missing ${k}`);
   assert(seenKeys.size>=8,'at least 8 question types must be tagged');
 
   // 3. Battle telemetry: wrongs, solve time, manual skip, auto-skip, and win flush

@@ -62,7 +62,7 @@ class FakeEl{
   remove(){if(this.parentNode)this.parentNode.children=this.parentNode.children.filter(c=>c!==this);this.parentNode=null}
   setAttribute(k,v){this.attrs[k]=String(v)}
   getAttribute(k){return this.attrs[k]??null}
-  addEventListener(){}
+  addEventListener(name,fn){this.events||={};this.events[name]=fn}
   querySelectorAll(sel){
     const out=[];
     const match=el=>{
@@ -133,7 +133,7 @@ assert.deepEqual(lists.map(el=>el.dataset.rosterRole),['dohu','minhu']);
 // Scroll both players independently and select a Pokemon for dohu
 lists[0].scrollTop=420;
 lists[1].scrollTop=180;
-lists[0].querySelector('.raidMon').onclick();
+lists[0].querySelector('.raidMon').events.pointerup({preventDefault(){}});
 
 lists=bodyEl.querySelectorAll('.raidRosterList[data-roster-role]');
 assert.equal(lists[0].scrollTop,420,'dohu scrollTop must be preserved after selecting a Pokemon');
@@ -141,7 +141,7 @@ assert.equal(lists[1].scrollTop,180,'minhu scrollTop must be preserved after doh
 
 // Select a Pokemon for minhu
 lists[1].scrollTop=250;
-lists[1].querySelector('.raidMon').onclick();
+lists[1].querySelector('.raidMon').events.pointerup({preventDefault(){}});
 lists=bodyEl.querySelectorAll('.raidRosterList[data-roster-role]');
 assert.equal(lists[0].scrollTop,420,'dohu scrollTop must stay preserved when minhu selects');
 assert.equal(lists[1].scrollTop,250,'minhu scrollTop must be preserved after selecting');

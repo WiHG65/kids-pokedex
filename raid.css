@@ -401,3 +401,55 @@ html[data-raid-device="shared"] #quizPanel [hidden]{display:none!important}
 @media(orientation:portrait){.familyRaid.raidSolo.raidBattleScreen .raidEmojiCue{font-size:clamp(20px,3.8vh,34px)}.familyRaid.raidSolo.raidBattleScreen .raidVisual.raidVisualSub{font-size:clamp(11px,1.7vh,16px)}}
 @media(prefers-reduced-motion:reduce){.raidWaitBanner,.raidInkCellChecking{animation:none}}
 
+
+/* V129: independent input, parent question settings, visible progress and status */
+.familyRaid .raidExit{width:44px;min-width:44px;font-size:24px;padding:0}
+.raidQuestionSettings{display:grid;gap:8px}
+.raidTypeGroup{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;border-top:1px solid #436179;padding-top:8px}
+.raidTypeGroup>strong{grid-column:1/-1;color:#9ce9e1}
+.familyRaid .raidTypeCheck{display:flex;align-items:center;gap:8px;font-size:13px;line-height:1.3}
+.familyRaid .raidTypeCheck input{width:20px;height:20px;flex:none;margin:0;accent-color:#61d8c7}
+.raidBattleScreen .raidKeys.raidChoiceKeys{grid-template-columns:repeat(2,minmax(0,1fr));align-content:center}
+.raidChoiceKeys .raidKey{overflow-wrap:anywhere;font-size:clamp(17px,2.6vh,34px);min-height:clamp(40px,8vh,86px)}
+.raidPlayer:has(.raidInlineBlank) .raidQuestion{flex:1;justify-content:center;min-height:0}
+.raidPlayer:has(.raidInlineBlank) .raidWord{min-height:clamp(90px,25vh,235px);align-items:center}
+.raidPlayer:has(.raidInlineBlank) .raidJamoGrid{flex-basis:clamp(84px,24vh,220px);width:auto}
+.raidInlineBlank{overflow:hidden;position:relative;min-height:0}
+.raidInlineBlank .raidInkPad{width:100%;height:100%;padding:0;min-height:0;display:block}
+.raidInlineBlank .raidInkCell{width:100%;height:100%;max-width:none;max-height:none;aspect-ratio:auto;border:0;border-radius:3px;object-fit:fill;touch-action:none}
+.familyRaid .raidFeedback{font-weight:900;font-size:clamp(14px,2.05vh,24px);line-height:1.25;min-height:2.15em;padding:7px 9px;border-radius:9px;text-align:center;border:2px solid transparent;overflow-wrap:anywhere}
+.familyRaid .raidFeedback_success{background:#165f46;color:#b4ffcc;border-color:#55d89e}
+.familyRaid .raidFeedback_wrong{background:#733641;color:#fff0d9;border-color:#ff9a7e}
+.familyRaid .raidFeedback_warn{background:#76551e;color:#fff5b5;border-color:#f4d37c}
+.familyRaid .raidFeedback_info{background:#223b50;color:#d2edff}
+.raidTrainerMedals{display:flex;flex-wrap:wrap;gap:5px}
+.raidMedal{border:1px solid #526577;border-radius:99px;background:#192c3d;padding:4px 7px;font-size:11px;color:#9baebd}
+.raidMedal.earned{color:#fff4ba;background:#56431e;border-color:#f0cf77}
+.raidMedalDetail.earned{border-color:#e4bd61;background:linear-gradient(120deg,#43351b,#1d3345)}
+.familyRaid .raidMedalButton{min-height:32px;padding:4px;font-size:13px}
+.raidLevelUp{border:2px solid #ffd76b;background:radial-gradient(ellipse at top,#7e5425,#42331e);border-radius:12px;padding:6px;flex:none;display:grid;gap:3px;animation:raidLevelGlow 1.2s ease-out}
+.familyRaid .raidLevelUp strong{color:#fff2a6;font-size:clamp(16px,2.6vh,29px)}
+.raidLevelAward,.raidLoot{color:#ffe5a5;font-weight:bold;font-size:clamp(11px,1.8vh,20px)}
+@keyframes raidLevelGlow{0%{transform:scale(.86);filter:brightness(2)}65%{transform:scale(1.035)}100%{transform:scale(1);filter:brightness(1)}}
+.raidMonGrade{color:#ffe6a2!important;font-weight:800}
+.familyRaid .raidCaptureOrb[data-ball="monster"]{background:linear-gradient(155deg,#ff8d80 0%,#d83434 44%,#233444 45%,#233444 55%,#fff 56%,#ccd4dd 100%)}
+.familyRaid .raidCaptureOrb[data-ball="great"]{background:linear-gradient(155deg,#72b7ff 0%,#2759ce 44%,#233444 45%,#233444 55%,#fff 56%,#ccd4dd 100%)}
+.familyRaid .raidCaptureOrb[data-ball="ultra"]{background:linear-gradient(155deg,#ffe882 0%,#292f47 44%,#171e31 45%,#171e31 55%,#fff 56%,#ccd4dd 100%)}
+.familyRaid .raidBoostButton{min-height:32px;font-size:clamp(12px,1.8vh,20px);padding:4px}
+.familyRaid .raidBoostButton[aria-pressed="true"]{background:#664a18;border-color:#ffdf7d;color:#fff2a1}
+.familyRaid.raidCaptureMode .raidAimFan{height:clamp(48px,11vh,100px);width:100%;max-width:350px;align-self:center;border-radius:100% 100% 6px 6px;background:conic-gradient(from -55deg at 50% 100%,#e98a69 0deg,#ffdf75 37deg,#52d898 49deg,#52d898 61deg,#ffdf75 73deg,#e98a69 110deg,transparent 110deg);position:relative}
+.raidAimFan .raidNeedle{left:50%;top:auto;bottom:0;height:92%;transform-origin:50% 100%;transform:translateX(-50%) rotate(-55deg)}
+.raidAimFan .raidAimCenter{display:none}
+.familyRaid .raidAimChance{font-size:clamp(13px,2vh,20px)}
+.familyRaid.raidCaptureMode .raidCaptureLane{overflow-y:auto;overscroll-behavior:contain}
+.familyRaid.raidCaptureMode .raidCaptureScene{min-height:85px}
+@media(prefers-reduced-motion:reduce){.raidLevelUp{animation:none}}
+/* Each child's controls own their touch stream on the shared screen. */
+.familyRaid:not(.raidSolo).raidBattleScreen,
+.familyRaid:not(.raidSolo).raidSelectionScreen,
+.familyRaid:not(.raidSolo).raidBattleScreen .raidPlayer,
+.familyRaid:not(.raidSolo).raidBattleScreen .raidKeys,
+.familyRaid:not(.raidSolo).raidSelectionScreen .raidRosterList{touch-action:none}
+.familyRaid .raidBackToTrainer{align-self:flex-start;flex:none;min-height:36px}
+.raidLevelUpShown{animation:none}
+.familyRaid .raidRosterSortHint{color:#a8dfdb;font-weight:700;font-size:clamp(10px,1.5vh,15px)}

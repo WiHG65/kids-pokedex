@@ -298,7 +298,7 @@ function makeClient(fetcher,store=new Map()){
 
   // 5. All 14 question types (6 new + 8 existing) work cleanly for both roles & modes
   const allTypes=Object.keys(a.STUDY_TYPES);
-  assert.equal(allTypes.length,14,'14 total raid question types');
+  assert.equal(allTypes.length,29,'29 total raid question types');
   for(const newType of ['math:compare','math:seq','math:mul','hangul:emoji','hangul:initial','english:picture']){
     assert(allTypes.includes(newType),`missing new type ${newType}`);
     for(const role of ['minhu','dohu']){

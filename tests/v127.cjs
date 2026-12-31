@@ -140,7 +140,7 @@ function makeClient(fetcher,store=new Map()){
   let prior={...a.question(role,{subject,level},[],type),subject,level,hand:true};
   for(let i=0;i<12;i++){
    const next=a.freshQuestion(role,prior,'cooperative',true);
-   assert.equal(next.typeKey,type);assert.equal(next.subject,subject);assert.equal(next.level,level);assert.equal(next.hand,true);
+   assert.equal(next.typeKey,type);assert.equal(next.subject,subject);assert.equal(next.level,level);assert.equal(next.hand,!next.choiceOnly);
    assert.notEqual(signature(next),signature(prior),'skip must generate a different question');
    prior=next;
   }
@@ -153,7 +153,7 @@ function makeClient(fetcher,store=new Map()){
  assert(a.raidQuestionSpeech(match,false).text.includes('찾아요'));
  assert(a.raidQuestionSpeech(match,true).text.includes('소문자를 써'));
  assert(!a.raidQuestionSpeech(match,true).text.includes('찾아요'));
- for(const type of ['math:count','math:calc','math:blank','hangul:jamo','english:next']){
+ for(const type of ['math:count','math:calc','math:blank','hangul:jamo']){
   const q={...a.question('minhu',{subject:type.split(':')[0],level:1},[],type),subject:type.split(':')[0]};
   assert(a.raidQuestionSpeech(q,true).text.includes('써'),type+' handwriting guidance');
  }
