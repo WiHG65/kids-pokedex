@@ -371,3 +371,6 @@ html[data-raid-device="shared"] #quizPanel [hidden]{display:none!important}
 
 
 
+
+/* V124 parent management: both children on any personal device. */
+.raidParentManagement{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid #56b8b1;border-radius:14px;background:#18484a;color:#fff}.raidParentManagement strong{font-size:1.1rem}.raidParentManagement small{color:#def5f1;line-height:1.45}.raidParentManagement button{width:100%;min-height:48px}.raidModeChoice [data-parent-user]{flex:1 1 0;min-width:0}
