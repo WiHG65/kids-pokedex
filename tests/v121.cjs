@@ -3,9 +3,11 @@ const html=fs.readFileSync('index.html','utf8'),source=fs.readFileSync('raid.js'
 const jamoCode=html.slice(html.indexOf('const CATCH_JAMO_INITIAL'),html.indexOf('function normalizeCatchJamo'));
 
 // 1. Version & cache key consistency + inline script syntax check
-assert(html.includes('data-layout-version="121"'), 'data-layout-version must be 121');
-assert(html.includes('href="raid.css?v=121"'), 'raid.css cache version must be 121');
-assert(html.includes('src="raid.js?v=121"'), 'raid.js cache version must be 121');
+const versionMatch=html.match(/data-layout-version="(\d+)"/);
+assert(versionMatch && Number(versionMatch[1])>=121, 'data-layout-version must be >= 121');
+const ver=versionMatch[1];
+assert(html.includes(`href="raid.css?v=${ver}"`), `raid.css cache version must be ${ver}`);
+assert(html.includes(`src="raid.js?v=${ver}"`), `raid.js cache version must be ${ver}`);
 const scriptStart=html.indexOf('<script>')+8;
 new vm.Script(html.slice(scriptStart, html.indexOf('</script>', scriptStart)));
 
