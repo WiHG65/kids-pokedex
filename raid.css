@@ -337,4 +337,37 @@ html[data-raid-device="shared"] #quizPanel [hidden]{display:none!important}
  .familyRaid.raidSolo.raidBattleScreen .raidKeys.raidQwerty .raidKey{font-size:clamp(12px,2.1vh,20px)}
 }
 
+/* V123: parent learning statistics, tuning controls, and back-data export */
+.raidStudyHint{font-size:12px;color:#b8d7e6;line-height:1.35}
+.familyRaid .raidStudyOpenBtn{background:#29577a;border-color:#78b7e6}
+.raidStudyScreen{gap:12px}
+.raidStudyScreen>*{flex:none}
+.raidStudyKpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;flex:none}
+.raidStudyKpi{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:14px;background:#192e42;border:1px solid #486b82;text-align:center;min-width:0}
+.raidStudyKpi strong{font-size:clamp(18px,2.4vw,28px);color:#8df6db;line-height:1.15}
+.raidStudyKpi small{font-size:12px;color:#bbd2e0;line-height:1.25}
+.raidTuningCard{border-color:#5ea8b5}
+.raidTuningRec{font-size:clamp(14px,1.7vw,18px);font-weight:800;color:#ffe694!important}
+.raidWeakHint{color:#ffc49b!important;font-weight:700;line-height:1.35}
+.raidTuningGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.raidTuningField{display:flex;flex-direction:column;gap:4px;min-width:0}
+.raidSubjSummaryGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.raidSubjBox{display:flex;flex-direction:column;gap:3px;padding:10px;border-radius:12px;background:#142638;border:1px solid #3f6076;text-align:center}
+.raidSubjBox strong{font-size:15px;color:#fff}
+.raidStudyTableWrap{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:10px;border:1px solid #3f6177;background:#112233}
+.raidStudyTable{width:100%;border-collapse:collapse;font-size:13px;min-width:600px}
+.raidStudyTable th,.raidStudyTable td{padding:8px 7px;text-align:center;border-bottom:1px solid #29455c;white-space:nowrap}
+.raidStudyTable th{background:#1c364d;color:#d6edf8;font-weight:800}
+.raidStudyTable td:first-child{text-align:left;font-weight:800;color:#fff}
+.raidStudyTable tbody tr:last-child td{border-bottom:none}
+.raidStudyBadge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:900}
+.raidStudyBadge_easy{background:#1c6c56;color:#c9ffe8;border:1px solid #69e2b6}
+.raidStudyBadge_ok{background:#284d6b;color:#d7efff;border:1px solid #75b4e2}
+.raidStudyBadge_hard{background:#7d3338;color:#ffd8da;border:1px solid #ff8c93}
+@media(max-width:680px){
+ .raidStudyKpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .raidTuningGrid,.raidSubjSummaryGrid{grid-template-columns:minmax(0,1fr)}
+}
+
+
 
