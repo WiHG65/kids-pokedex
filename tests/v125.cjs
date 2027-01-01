@@ -169,9 +169,9 @@ function makeClient(fetcher){
   openParent(P);
   assert(P.api.parentMode());
   change(P,'[data-config-subject="dohu"]','math');
-  change(P,'[data-config-level="dohu"]',1);
+  change(P,'[data-config-stage="dohu"]','3-1');
   change(P,'[data-config-subject="minhu"]','english');
-  change(P,'[data-config-level="minhu"]',2);
+  change(P,'[data-config-stage="minhu"]','5-1');
   assert(P.bodyEl.querySelector('[data-raid-sync="dohu"]').textContent.includes('동기화 대기'));
   await queued(P);
   // V126 throttles automatic scans after a recent pull. Focus/online still
@@ -218,7 +218,7 @@ function makeClient(fetcher){
   // values. Remote updates also refresh currently open parent-setting controls.
   P.bodyEl.querySelectorAll('button').find(b=>b.textContent==='↩ 부모 설정으로').onclick();
   offline=true;
-  change(P,'[data-config-level="dohu"]',2);
+  change(P,'[data-config-stage="dohu"]','5-1');
   await queued(P);assert(P.bodyEl.querySelector('[data-raid-sync="dohu"]').textContent.includes('로컬 보존'));
   D.api.setRoleConfig('dohu',{subject:'hangul'});
   offline=false;
@@ -227,7 +227,7 @@ function makeClient(fetcher){
   await D.api.sync('dohu');await T.api.sync('dohu');
   difficulty(P,'dohu','hangul',2);difficulty(D,'dohu','hangul',2);difficulty(T,'dohu','hangul',2);
   assert.equal(P.bodyEl.querySelector('[data-config-subject="dohu"]').value,'hangul');
-  assert.equal(P.bodyEl.querySelector('[data-config-level="dohu"]').value,'2');
+  assert.equal(P.bodyEl.querySelector('[data-config-stage="dohu"]').value,'5-1');
 
   // Same-field revisions converge using timestamp + ID, never duplicate a catch.
   P.api.setRoleConfig('dohu',{level:1});

@@ -5,9 +5,9 @@ const jamoCode=html.slice(html.indexOf('const CATCH_JAMO_INITIAL'),html.indexOf(
 
 // 1. Version & cache consistency + inline script parse
 const versionMatch=html.match(/data-layout-version="(\d+)"/);
-assert(versionMatch && versionMatch[1]==='130', 'data-layout-version must be 130');
-assert(html.includes('href="raid.css?v=130"'), 'raid.css cache version must be 130');
-assert(html.includes('src="raid.js?v=130"'), 'raid.js cache version must be 130');
+assert(versionMatch && Number(versionMatch[1])>=130, 'data-layout-version must be >= 130');
+assert(html.includes('href="raid.css?v='+versionMatch[1]+'"'), 'raid.css cache version must match');
+assert(html.includes('src="raid.js?v='+versionMatch[1]+'"'), 'raid.js cache version must match');
 const scriptStart=html.indexOf('<script>')+8;
 new vm.Script(html.slice(scriptStart,html.indexOf('</script>',scriptStart)));
 for(const sel of ['.raidSplitPane','.raidSplitPaneBody','.raidStickyBackBar','.raidCountBadge','.raidPartyOrderBadge','.raidMonXpBar','.raidInlineUpgrade','.monTier5','.monTier10','.monTier15','.monTier20','.monTier30','.raidSpecialMon','.raidPartyStrip','.raidBossStars','.raidBossRareTag','.raidModeSelect','.raidModeWrite','.raidModeTrace','.raidBlankBox','.raidClockSvg','.raidTraceCell','.raidChestBtn','.raidCaptureFled','.raidStudyViewTabs']){
@@ -116,7 +116,7 @@ const plain=x=>JSON.parse(JSON.stringify(x));
  // 2. Defaults, legacy 100% migration, V130+ 100% preservation, reset button & Worker sync
  {
   const C=makeClient(makeFetcher()),a=C.api;
-  assert.equal(a.APP_VERSION,130);
+  assert(a.APP_VERSION>=130);
   const dc=a.roleConfig('dohu'),mc=a.roleConfig('minhu');
   assert.equal(dc.level,2);assert.equal(dc.handRatio,35);assert.equal(dc.traceRatio,0);assert.equal(dc.counterScale,1.4);assert.equal(dc.attackScale,1.2);
   assert.equal(mc.level,1);assert.equal(mc.handRatio,0);assert.equal(mc.traceRatio,15);assert.equal(mc.counterScale,1.4);assert.equal(mc.attackScale,1.2);
@@ -178,7 +178,7 @@ const plain=x=>JSON.parse(JSON.stringify(x));
  {
   const C=makeClient(),a=C.api;
   const minhuAvail=a.availableQuestionTypes('minhu'),minhuDef=a.defaultQuestionTypes('minhu');
-  for(const ex of ['english:match','english:word','english:picture','english:order','english:wordChoice','english:easyWord','hangul:word','hangul:easyWord','hangul:spelling','math:clock'])assert(!minhuAvail.includes(ex),`minhu excludes ${ex}`);
+  for(const ex of ['english:match','english:word','english:picture','english:order','english:wordChoice','english:easyWord','hangul:word','hangul:easyWord','hangul:spelling','math:clock'])assert(!minhuDef.includes(ex),`minhu default excludes ${ex}`);
   assert(!minhuDef.includes('math:mul'),'mul disabled by default for minhu');
   assert(minhuAvail.includes('english:case')&&minhuAvail.includes('english:link'));
   for(let i=0;i<30;i++){
@@ -415,7 +415,7 @@ const plain=x=>JSON.parse(JSON.stringify(x));
  {
   const C=makeClient(),a=C.api;
   a.addEvent('dohu','study',{mode:'solo',stats:[{s:'math',k:'math:calc',l:2,h:1,n:10,ok:2,sk:6,w:18,ms:150000,maxMs:25000}]},'old-st');
-  a.addEvent('dohu','study',{mode:'cooperative',v:130,stats:[{s:'english',k:'english:wordChoice',l:2,h:0,n:8,ok:8,sk:0,w:0,ms:32000,maxMs:6000},{s:'hangul',k:'hangul:jamo',l:1,h:2,n:4,ok:4,sk:0,w:1,ms:20000,maxMs:7000}]},'new-st');
+  a.addEvent('dohu','study',{mode:'cooperative',v:a.APP_VERSION,stats:[{s:'english',k:'english:wordChoice',l:2,h:0,n:8,ok:8,sk:0,w:0,ms:32000,maxMs:6000},{s:'hangul',k:'hangul:jamo',l:1,h:2,n:4,ok:4,sk:0,w:1,ms:20000,maxMs:7000}]},'new-st');
   const st=a.profile('dohu').study;
   assert.equal(st.unrecordedCount,10);
   assert.equal(st.totals.n,22);
@@ -424,9 +424,9 @@ const plain=x=>JSON.parse(JSON.stringify(x));
   assert.equal(st.inputModes.choice.n,8);
   assert.equal(st.inputModes.hand.n,10);
   const rec=a.computeTuningRecommendation(st);
-  assert(rec.sourceLabel.includes('V130')||rec.ready,'recommendation prefers current version');
+  assert(rec.sourceLabel.includes('V'+a.APP_VERSION)||rec.ready,'recommendation prefers current version');
   assert(rec.attackScale<=1.2,'does not over-lower based solely on legacy unrecorded accuracy');
-  const exp=a.studyExportData('dohu');assert.equal(exp.appVersion,130);assert.equal(exp.syncedSummary.inputModes.trace.n,4);assert.equal(a.studyCsv('dohu').includes('따라 쓰기'),true);
+  const exp=a.studyExportData('dohu');assert.equal(exp.appVersion,a.APP_VERSION);assert.equal(exp.syncedSummary.inputModes.trace.n,4);assert.equal(a.studyCsv('dohu').includes('따라 쓰기'),true);
  }
 
  // 13. Sync quota protection: visibilitychange hidden / pagehide -> pushOnly (0 pulls, skip if clean, local kept on fail)

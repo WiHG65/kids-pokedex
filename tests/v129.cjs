@@ -150,7 +150,7 @@ function makeClient(fetcher,store=new Map()){
   });
   const instrumented=source.replace(
     'window.FamilyRaid={deviceMode',
-    'window.test={roleConfig,roleDifficulty,setRoleConfig,settings,saveSettings,validEvent,project,profile,addEvent,sync,enabledQuestionTypes,trainerProgress,nextTrainerXp,trainerBenefits,trainerBadges,raidAttackPower,raidHealth,rosterCompare,sortRoster,details,damageFor,effectiveness,answersEqual,awardTrainerXp,capture,raidCaptureBall,raidCaptureMax,raidAimChance,levelUpCard,captureCard,refreshCapture,independentScroll,feedbackNode,renderSettings,openSettings,renderMedals,STUDY_TYPES,parseStrokeSpec,strokesLength,inkCandidates,inkDistance,parseRaidAiCells,recognizeInkWithAI,readInkDetail,undoInkStroke,raidWaitState,anyRaidAiChecking,startAttacks,updateAttackClock,question,freshQuestion,raidQuestionSpeech,playerPanel,renderBattle,submit,skipRaidQuestion,setRoot:v=>{root=v},getRoot:()=>root,getBattle:()=>battle,setBattle:v=>{battle=v},mockCapture:()=>{renderCapture=()=>{}}};window.FamilyRaid={deviceMode'
+    'window.test={roleConfig,roleDifficulty,setRoleConfig,settings,saveSettings,validEvent,project,profile,addEvent,sync,defaultQuestionTypes,enabledQuestionTypes,trainerProgress,nextTrainerXp,trainerBenefits,trainerBadges,raidAttackPower,raidHealth,rosterCompare,sortRoster,details,damageFor,effectiveness,answersEqual,awardTrainerXp,capture,raidCaptureBall,raidCaptureMax,raidAimChance,levelUpCard,captureCard,refreshCapture,independentScroll,feedbackNode,renderSettings,openSettings,renderMedals,STUDY_TYPES,parseStrokeSpec,strokesLength,inkCandidates,inkDistance,parseRaidAiCells,recognizeInkWithAI,readInkDetail,undoInkStroke,raidWaitState,anyRaidAiChecking,startAttacks,updateAttackClock,question,freshQuestion,raidQuestionSpeech,playerPanel,renderBattle,submit,skipRaidQuestion,setRoot:v=>{root=v},getRoot:()=>root,getBattle:()=>battle,setBattle:v=>{battle=v},mockCapture:()=>{renderCapture=()=>{}}};window.FamilyRaid={deviceMode'
   );
   const ballCode=html.slice(html.indexOf('const CATCH_BALLS='),html.indexOf('const CATCH_PROGRESS_KEY='));
   vm.runInContext(jamoCode+'\n'+ballCode+'\n'+html.match(/function boostedCatchChance\([^\n]+/)[0]+'\nconst CATCH_ITEM_CAP=.95,CATCH_ITEM_BOOST=.20;\n'+instrumented,ctx);
@@ -169,8 +169,9 @@ function makeClient(fetcher,store=new Map()){
  }
  assert(!a.validEvent({id:'bad',at:1,kind:'raidConfig',config:{questionTypes:[]}}));
  assert(!a.validEvent({id:'bad',at:1,kind:'raidConfig',config:{questionTypes:['bogus']}}));
- a.setRoleConfig('minhu',{subject:'english',questionTypes:['english:match','english:link','english:case','english:next']});
- for(let i=0;i<40;i++){const q=a.freshQuestion('minhu',null,'cooperative');assert(['english:link','english:case','english:next'].includes(q.typeKey));assert.equal(q.hand,false);assert(q.keys.includes(q.answer));if(q.typeKey==='english:next')assert(a.raidQuestionSpeech(q,false).text.includes('다음'))}
+ a.setRoleConfig('minhu',{subject:'english',questionTypes:a.defaultQuestionTypes('minhu').filter(k=>k.startsWith('english:'))});
+ assert(!a.defaultQuestionTypes('minhu').includes('english:match'));
+ for(let i=0;i<40;i++){const q=a.freshQuestion('minhu',null,'cooperative');assert(!['english:match','english:word'].includes(q.typeKey));assert.equal(q.hand,false);assert(q.keys.includes(q.answer));if(q.typeKey==='english:next')assert(a.raidQuestionSpeech(q,false).text.includes('다음'))}
  // All generated choice questions have a valid option; upper/lower case is respected.
  for(const type of Object.keys(a.STUDY_TYPES))for(const role of ['minhu','dohu'])for(let i=0;i<15;i++){const q=a.question(role,{subject:type.split(':')[0],level:role==='dohu'?2:1},[],type);assert(q.answer);if(q.choiceOnly){assert(q.keys.includes(q.answer),type);assert.equal(new Set(q.keys).size,q.keys.length);assert(a.raidQuestionSpeech(q,false).text)}}
  assert(!a.answersEqual({answer:'A',caseSensitive:true},'a'));
@@ -199,16 +200,16 @@ function makeClient(fetcher,store=new Map()){
  assert(a.feedbackNode('다시 해 볼까요?').classList.contains('raidFeedback_wrong'));assert(a.feedbackNode('정답!').classList.contains('raidFeedback_success'));
  // Actual shared capture math, item use only on a non-guaranteed throw, distinct ball/role.
  a.addEvent('minhu','caught',{mon:{id:2,name:'fixture'},route:'writing',xp:450,reward:true},'legacy-caught');
- a.setBattle({...battle,id:'capture-battle',phase:'capture',players:{minhu:{capture:0,ball:{key:'great',name:'슈퍼볼',chance:.20},boost:true}},boss:{id:3,name:'fixture',tier:'legendary',tries:1}});
+ a.setBattle({...battle,id:'capture-battle',mode:'cooperative',roles:['dohu','minhu'],phase:'capture',players:{dohu:{capture:0},minhu:{capture:0,ball:{key:'great',name:'슈퍼볼',chance:.20},boost:true}},boss:{id:3,name:'fixture',tier:'legendary',tries:1}});
  const p=a.getBattle().players.minhu;
  assert.equal(+a.raidCaptureMax('minhu',p).toFixed(2),.45);assert(a.raidAimChance(.45,1)>a.raidAimChance(.45,0));
  assert.equal(a.profile('minhu').items,1);a.mockCapture();const realRandom=Math.random;Math.random=()=>0.99;try{a.capture('minhu',1);assert.equal(a.profile('minhu').items,0,'last throw consumes boost item');C.timers.findLast(t=>t.ms===1250).fn();assert.equal(p.fled,true);assert(!p.caught);assert(!a.profile('minhu').roster.some(m=>m.id===3))}finally{Math.random=realRandom}
- const winCap={...battle,id:'capture-win-battle',phase:'capture',players:{minhu:{capture:0,ball:{key:'great',name:'슈퍼볼',chance:.20},boost:false}},boss:{id:3,name:'fixture',tier:'legendary',tries:1}};
+ const winCap={...battle,id:'capture-win-battle',mode:'cooperative',roles:['dohu','minhu'],phase:'capture',players:{dohu:{capture:0},minhu:{capture:0,ball:{key:'great',name:'슈퍼볼',chance:.20},boost:false}},boss:{id:3,name:'fixture',tier:'legendary',tries:1}};
  a.setBattle(winCap);const wp=a.getBattle().players.minhu;Math.random=()=>0.01;try{a.capture('minhu',1);C.timers.findLast(t=>t.ms===1250).fn();assert(wp.caught);assert(a.profile('minhu').roster.some(m=>m.id===3));assert.equal(a.profile('minhu').level,5)}finally{Math.random=realRandom}
 
  // A non-final throw consumes exactly one decision, regardless of outcome; the reward is at most one.
  const beforeItems=a.profile('minhu').items;
- const paid={...battle,id:'item-throw',phase:'capture',players:{minhu:{capture:0,ball:{key:'monster',name:'몬스터볼',chance:.1},boost:true}},boss:{id:4,name:'fixture',tier:'legendary',tries:3}};
+ const paid={...battle,id:'item-throw',mode:'cooperative',roles:['dohu','minhu'],phase:'capture',players:{dohu:{capture:0},minhu:{capture:0,ball:{key:'monster',name:'몬스터볼',chance:.1},boost:true}},boss:{id:4,name:'fixture',tier:'legendary',tries:3}};
  a.setBattle(paid);a.capture('minhu',0);assert.equal(a.profile('minhu').items,beforeItems-1);a.capture('minhu',0);assert.equal(a.profile('minhu').items,beforeItems-1);C.timers.findLast(t=>t.ms===1250).fn();
  a.addEvent('dohu','win',{xp:390},'old-level');
  const lvlBattle={...battle,players:{dohu:{capture:0}},roles:['dohu'],mode:'solo'};a.setBattle(lvlBattle);

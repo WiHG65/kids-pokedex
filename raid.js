@@ -7,111 +7,310 @@ const $r=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.classNa
 const button=(text,fn,cls='')=>{const b=$r('button',cls,text);b.type='button';b.onclick=fn;return b};
 const uid=()=>crypto.randomUUID?.()||Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
 const read=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))||f}catch{return f}};
-const APP_VERSION=130;
+const APP_VERSION=131;
+// Extensible age-stage curriculum registry (2019 개정 누리과정 · 2022 개정 초등 교육과정 참고 자체 세부 단계).
+const CURRICULUM_AGES=[3,4,5,6,7,8];
+const STAGE_STEPS=[{step:1,name:'기초'},{step:2,name:'중간'},{step:3,name:'심화'}];
+const CURRICULUM_STAGES=[];
+for(const age of CURRICULUM_AGES){
+ for(const st of STAGE_STEPS){
+  CURRICULUM_STAGES.push({
+   id:age+'-'+st.step,
+   age,
+   step:st.step,
+   index:CURRICULUM_STAGES.length,
+   label:'만 '+age+'세 · '+st.name+' ('+age+'-'+st.step+')',
+   short:age+'-'+st.step,
+   phase:age<=5?'누리과정(만 '+age+'세)':age===6?'초등 입학 연계(만 6세)':'초등 저학년(만 '+age+'세)'
+  });
+ }
+}
+const STAGE_MAP=new Map(CURRICULUM_STAGES.map(s=>[s.id,s]));
+const isValidStage=s=>typeof s==='string'&&STAGE_MAP.has(s);
+const stageIndex=s=>STAGE_MAP.has(s)?STAGE_MAP.get(s).index:0;
+const stageByIndex=i=>CURRICULUM_STAGES[Math.max(0,Math.min(CURRICULUM_STAGES.length-1,Math.round(Number(i)||0)))].id;
+const stageAge=s=>STAGE_MAP.has(s)?STAGE_MAP.get(s).age:3;
+const stageStep=s=>STAGE_MAP.has(s)?STAGE_MAP.get(s).step:1;
+const stageLabel=s=>STAGE_MAP.has(s)?STAGE_MAP.get(s).label:String(s||'3-1');
+const stageToLegacyLevel=s=>stageAge(s)>=5?2:1;
+const compareStage=(a,b)=>stageIndex(a)-stageIndex(b);
+function clampStage(s,minS='3-1',maxS=CURRICULUM_STAGES.at(-1).id){const lo=stageIndex(minS),hi=stageIndex(maxS),cur=isValidStage(s)?stageIndex(s):lo;return stageByIndex(Math.max(lo,Math.min(hi,cur)))}
+function stepStage(s,delta,minS='3-1',maxS=CURRICULUM_STAGES.at(-1).id){return clampStage(stageByIndex(stageIndex(s)+delta),minS,maxS)}
+// Exact birth days are intentionally NOT invented; only year and month are stored.
+const CHILD_BIRTH={dohu:{year:2021,month:6},minhu:{year:2023,month:3}};
+function childFullAge(role,nowDate=new Date()){
+ const b=CHILD_BIRTH[role];if(!b)return 5;
+ const y=nowDate.getFullYear(),m=nowDate.getMonth()+1;
+ return Math.max(0,m<b.month?y-b.year-1:y-b.year);
+}
+function recommendedAgeStage(role,nowDate=new Date()){
+ const age=Math.max(CURRICULUM_AGES[0],Math.min(CURRICULUM_AGES.at(-1),childFullAge(role,nowDate)));
+ return age+'-1';
+}
 const DEFAULT_CHILD_CONFIG={
  dohu:{subject:'mixed',level:2,counterScale:1.4,attackScale:1.2,handRatio:35,traceRatio:0},
  minhu:{subject:'mixed',level:1,counterScale:1.4,attackScale:1.2,handRatio:0,traceRatio:15}
 };
+const RAID_BALANCE_DEFAULTS={
+ solo:{bossHpScale:1,bossAttackScale:1,counterScale:1,playerAttackScale:1,catchBonus:0},
+ cooperative:{bossHpScale:1,bossAttackScale:1,counterScale:1,playerAttackScale:1,catchBonus:0}
+};
+const RAID_BALANCE_LIMITS={
+ bossHpScale:{min:0.6,max:1.8,label:'보스 체력',rec:1,pct:true},
+ bossAttackScale:{min:0.6,max:1.8,label:'보스 공격력',rec:1,pct:true},
+ counterScale:{min:0.7,max:1.8,label:'반격 간격',rec:1,pct:true},
+ playerAttackScale:{min:0.7,max:1.6,label:'플레이어 공격력 보정',rec:1,pct:true},
+ catchBonus:{min:-0.15,max:0.25,label:'포획 확률 보정',rec:0,pct:false}
+};
+function cleanRaidBalanceMode(raw){
+ const out={...RAID_BALANCE_DEFAULTS.solo};
+ if(raw&&typeof raw==='object')for(const [k,lim] of Object.entries(RAID_BALANCE_LIMITS)){
+  if(raw[k]!==undefined&&Number.isFinite(Number(raw[k])))out[k]=clampScale(raw[k],lim.min,lim.max,RAID_BALANCE_DEFAULTS.solo[k]);
+ }
+ return out;
+}
+function validRaidBalancePatch(rb){
+ if(!rb||typeof rb!=='object'||Array.isArray(rb))return false;
+ const modes=Object.keys(rb);if(!modes.length)return false;
+ return modes.every(m=>(m==='solo'||m==='cooperative')&&rb[m]&&typeof rb[m]==='object'&&!Array.isArray(rb[m])&&Object.keys(rb[m]).length>0&&Object.keys(rb[m]).every(k=>{
+  const lim=RAID_BALANCE_LIMITS[k];if(!lim)return false;
+  const v=rb[m][k];return typeof v==='number'&&Number.isFinite(v)&&v===clampScale(v,lim.min,lim.max);
+ }));
+}
 const defaultSettings=()=>({active:'',codes:{},imported:{},difficulty:{dohu:{subject:'mixed',level:2},minhu:{subject:'mixed',level:1}},tuning:{dohu:{counterScale:1.4,attackScale:1.2},minhu:{counterScale:1.4,attackScale:1.2}}});
 function clampScale(v,min,max,fallback=1){const n=Number(v);return Number.isFinite(n)?Math.round(Math.max(min,Math.min(max,n))*100)/100:fallback}
 function clampRatio(v,fallback=0){const n=Math.round(Number(v));return Number.isFinite(n)?Math.max(0,Math.min(100,n)):fallback}
 function cleanTuning(t,role='dohu'){const def=DEFAULT_CHILD_CONFIG[role]||DEFAULT_CHILD_CONFIG.dohu;return {counterScale:clampScale(t?.counterScale,0.7,1.8,def.counterScale),attackScale:clampScale(t?.attackScale,0.7,1.6,def.attackScale)}}
 function settings(){const d=defaultSettings(),x=read(SETTINGS,{});return {...d,...x,codes:{...d.codes,...x.codes},imported:{...d.imported,...x.imported},difficulty:{...d.difficulty,...x.difficulty},tuning:{dohu:cleanTuning(x.tuning?.dohu,'dohu'),minhu:cleanTuning(x.tuning?.minhu,'minhu')}}}
 function saveSettings(x){localStorage.setItem(SETTINGS,JSON.stringify(x))}
+// Data-driven 5-domain, 53-type question catalog (V131).
+const SUBJECT_NAMES={math:'수학',hangul:'한글',english:'영어',logic:'사고력',life:'생활·자연 탐구'};
+const SUBJECT_KEYS=Object.keys(SUBJECT_NAMES);
+const QCAT_DEF=(subject,name,minStage,maxStage,defaultRange,inputModes,curriculum,stageDesc,speedBudgetSec={choice:10,hand:16,trace:18},defaultWeight=100)=>({subject,name,minStage,maxStage,defaultRange,inputModes,defaultWeight,curriculum,stageDesc,speedBudgetSec});
+const QUESTION_CATALOG={
+ // 수학 (13)
+ 'math:count':QCAT_DEF('math','개수 세기','3-1','6-3',['3-1','5-3'],['choice','hand','trace'],'누리 자연탐구 / 2수01-01','3세 1~5 → 4세 1~8 → 5세 1~12 → 6세 묶음 수 세기',{choice:8,hand:13,trace:16}),
+ 'math:compare':QCAT_DEF('math','크기 비교','3-1','8-3',['3-1','8-3'],['choice','hand','trace'],'누리 자연탐구 / 2수01-03','3세 1~6 → 5세 1~20 → 7세 두 자리 → 8세 세 수 비교',{choice:7,hand:12,trace:15}),
+ 'math:order':QCAT_DEF('math','수의 순서','3-2','8-3',['3-2','8-3'],['choice','hand','trace'],'누리 자연탐구 / 2수01-03','바로 다음·앞 수 → 사이 수 → 세 수 정렬',{choice:9,hand:14,trace:16}),
+ 'math:picture':QCAT_DEF('math','그림 더하기·빼기','3-1','6-3',['3-1','6-3'],['choice','hand','trace'],'누리 자연탐구 / 2수01-05','그림 합 5 이하 → 10 이하 → 뺄셈·혼합',{choice:10,hand:15,trace:17}),
+ 'math:calc':QCAT_DEF('math','계산하기','4-1','8-3',['4-1','8-3'],['choice','hand','trace'],'2수01-05·06','합 6 이하 → 10~20 → 받아올림·두 자리 → 세 수 연산',{choice:10,hand:15,trace:18}),
+ 'math:blank':QCAT_DEF('math','수학 빈칸','4-2','8-3',['5-1','8-3'],['choice','hand','trace'],'2수01-07','합 8 이하 빈칸 → 15~20 → 두 자리·뺄셈 빈칸',{choice:11,hand:16,trace:18}),
+ 'math:mul':QCAT_DEF('math','곱셈·묶어 세기','5-1','8-3',['6-1','8-3'],['choice','hand','trace'],'2수01-08·09','묶어 세기 → 2·5단 → 2~5단 → 구구단 전체',{choice:12,hand:16,trace:18}),
+ 'math:clock':QCAT_DEF('math','시계 읽기','4-1','8-3',['5-1','8-3'],['choice','hand','trace'],'2수03-08·09','5세 정각만(긴 바늘 12) → 6세 30분 → 7세 5분·1분 → 8세 경과 시간',{choice:12,hand:17,trace:18}),
+ 'math:seq':QCAT_DEF('math','규칙 찾기','3-1','8-3',['3-1','8-3'],['choice','hand','trace'],'누리 자연탐구 / 2수02-01','3세 +1 → 4세 +1/+2 → 5세 +2/+3/-1 → 7세 계차·두 배',{choice:11,hand:16,trace:18}),
+ 'math:measure':QCAT_DEF('math','길이·무게·크기 비교','3-1','8-3',['3-1','8-3'],['choice'],'누리 자연탐구 / 2수03-06·07','3~4세 직관 비교 → 5세 막대 길이·무게 → 6~8세 cm 눈금·단위',{choice:10,hand:15,trace:16}),
+ 'math:wordProblem':QCAT_DEF('math','생활 속 수학 문장제','4-2','8-3',['5-1','8-3'],['choice','hand'],'2수01-05·06','사과·구슬 한 단계 → 20 이하 → 두 단계·나누기 문장제',{choice:14,hand:19,trace:20}),
+ 'math:money':QCAT_DEF('math','화폐와 물건 가격','5-1','8-3',['5-1','8-3'],['choice'],'2수01-05(실생활)','동전 10·100원 → 물건 합계 → 거스름돈',{choice:13,hand:18,trace:19}),
+ 'math:calendar':QCAT_DEF('math','요일 및 날짜','5-1','8-3',['5-1','8-3'],['choice'],'2수03-08(달력)','어제·오늘·내일 → 며칠 뒤 요일 → 주/달 개념',{choice:12,hand:17,trace:18}),
+ // 한글 (12)
+ 'hangul:same':QCAT_DEF('hangul','같은 글자 찾기','3-1','5-3',['3-1','4-3'],['choice'],'누리 의사소통','친숙한 한글 글자 모양 변별(만 5세 기본 제외)',{choice:7,hand:12,trace:15}),
+ 'hangul:jamo':QCAT_DEF('hangul','한글 빈칸','3-1','8-3',['3-1','8-3'],['choice','hand','trace'],'누리 의사소통 / 2국04-01','쉬운 초성/모음 → 2~3글자 단어 → 받침 포함',{choice:10,hand:16,trace:18}),
+ 'hangul:combine':QCAT_DEF('hangul','자음·모음 조합','4-1','8-3',['5-1','8-3'],['choice'],'2국04-01','가/나/다 기본 조합 → 어/오/우/이 → 받침 결합',{choice:11,hand:16,trace:18}),
+ 'hangul:initial':QCAT_DEF('hangul','초성 퀴즈','3-1','8-3',['3-1','8-3'],['choice','hand','trace'],'누리 의사소통 / 2국04-01','3~4세 그림 첫 자음 → 5세 쉬운 2글자 초성 → 6세+ 3글자 초성',{choice:11,hand:17,trace:19}),
+ 'hangul:emoji':QCAT_DEF('hangul','그림 보고 쓰기','3-1','8-3',['3-1','8-3'],['choice','hand','trace'],'누리 의사소통 / 2국03-01','3~4세 빈칸 고르기 → 5세 쉬운 2글자 → 6세+ 3글자 단어',{choice:12,hand:19,trace:20}),
+ 'hangul:readWord':QCAT_DEF('hangul','쉬운 단어 읽기','4-1','8-3',['4-1','8-3'],['choice'],'2국02-01','글자를 읽고 맞는 그림 고르기(2글자 → 3글자 → 유사 단어)',{choice:10,hand:15,trace:16}),
+ 'hangul:easyWord':QCAT_DEF('hangul','쉬운 한글 단어 쓰기','4-2','8-3',['5-1','8-3'],['choice','hand'],'2국03-01','사과·나무·모자 등 쉬운 2글자 → 6세+ 확장 단어',{choice:14,hand:20,trace:22}),
+ 'hangul:word':QCAT_DEF('hangul','한글 보고 쓰기','4-2','8-3',['6-1','8-3'],['choice'],'2국03-01','긴 단어 포함 키패드 보고 입력(손글씨 기본 제외)',{choice:16,hand:22,trace:22}),
+ 'hangul:batchim':QCAT_DEF('hangul','받침 구별','5-1','8-3',['5-1','8-3'],['choice'],'2국04-02','기본 ㄱ·ㄴ·ㄹ·ㅁ·ㅂ·ㅅ·ㅇ 받침 → 비슷한 받침 구별',{choice:12,hand:17,trace:18}),
+ 'hangul:spelling':QCAT_DEF('hangul','바른 글자 찾기','5-1','8-3',['5-1','8-3'],['choice'],'2국04-02','자주 틀리는 소리/표기 구별(5세 2지 → 6세+ 3지)',{choice:11,hand:16,trace:17}),
+ 'hangul:opposite':QCAT_DEF('hangul','반대말','4-2','8-3',['5-1','8-3'],['choice'],'누리 의사소통 / 어휘','크다↔작다 → 높다↔낮다 → 추상 반대 어휘',{choice:10,hand:15,trace:16}),
+ 'hangul:sentence':QCAT_DEF('hangul','짧은 문장 이해','5-1','8-3',['5-1','8-3'],['choice'],'2국02-02','짧은 문장을 읽고 알맞은 낱말/그림 고르기',{choice:13,hand:18,trace:19}),
+ // 영어 (13 — 유아 파닉스·기초 단어 자체 단계)
+ 'english:recognize':QCAT_DEF('english','알파벳 인지','3-1','6-3',['3-1','5-3'],['choice'],'유아 영어 자체 단계','3~4세 대문자만 → 5세 대/소문자 혼합 인지',{choice:7,hand:12,trace:15}),
+ 'english:case':QCAT_DEF('english','대문자·소문자 구별','3-1','7-3',['3-1','6-3'],['choice'],'유아 영어 자체 단계','보이는 알파벳이 대문자인지 소문자인지 구별',{choice:8,hand:12,trace:14}),
+ 'english:match':QCAT_DEF('english','영어 같은 글자','4-2','7-3',['6-1','7-3'],['choice','hand','trace'],'유아 영어 자체 단계','대문자와 같은 소문자 짝짓기(유아 기본 제외)',{choice:9,hand:14,trace:16}),
+ 'english:next':QCAT_DEF('english','영어 다음 글자','3-1','8-3',['3-1','8-3'],['choice','hand','trace'],'유아 영어 자체 단계','3~4세 대문자 A→B→□ → 5세+ 대/소문자·앞뒤 글자',{choice:9,hand:15,trace:17}),
+ 'english:color':QCAT_DEF('english','영어 색깔','3-1','6-3',['3-1','6-3'],['choice'],'유아 영어 자체 단계','기본 색깔 → 다양한 색깔 영어 이름 연결',{choice:8,hand:13,trace:15}),
+ 'english:link':QCAT_DEF('english','그림 영어 단어 → 첫 글자','3-1','7-3',['3-1','6-3'],['choice','trace'],'유아 파닉스 자체 단계','1단계 그림→영어 단어, 2단계 첫 알파벳(+25% 피해)',{choice:12,hand:16,trace:18}),
+ 'english:picture':QCAT_DEF('english','영어 그림 첫 글자','4-1','8-3',['5-1','8-3'],['choice','hand'],'유아 파닉스 자체 단계','🍎 □ P P L E · 첫 알파벳 채우기',{choice:10,hand:15,trace:17}),
+ 'english:phonics':QCAT_DEF('english','파닉스','4-2','8-3',['5-1','8-3'],['choice'],'유아 파닉스 자체 단계','첫소리/끝소리/같은 모음 소리(CVC) 연결',{choice:11,hand:16,trace:17}),
+ 'english:wordChoice':QCAT_DEF('english','영어 단어 고르기','4-2','8-3',['5-1','8-3'],['choice'],'유아 파닉스 자체 단계','그림 + 유사 철자 3지선다(car/cup/cat 등)',{choice:10,hand:15,trace:16}),
+ 'english:word':QCAT_DEF('english','영어 단어 완성','5-1','8-3',['5-1','8-3'],['choice','hand'],'유아 영어 자체 단계','단어 빈칸 알파벳 채우기(3글자 → 4~5글자)',{choice:12,hand:17,trace:19}),
+ 'english:easyWord':QCAT_DEF('english','쉬운 영어 단어 쓰기','5-1','8-3',['5-1','8-3'],['choice','hand'],'유아 영어 자체 단계','cat/dog/car 등 3글자 → 4~5글자 전체 입력',{choice:14,hand:20,trace:22}),
+ 'english:order':QCAT_DEF('english','영어 글자 순서','5-1','8-3',['5-1','8-3'],['choice'],'유아 영어 자체 단계','섞인 철자를 바른 단어 순서로 고르기',{choice:13,hand:17,trace:18}),
+ 'english:sentence':QCAT_DEF('english','영어 짧은 문장 이해','6-1','8-3',['6-1','8-3'],['choice'],'초등 영어 기초 연계','I see a cat. 등 그림과 함께 짧은 문장 이해',{choice:14,hand:18,trace:19}),
+ // 사고력 (9)
+ 'logic:match':QCAT_DEF('logic','같은 그림 찾기','3-1','4-3',['3-1','4-3'],['choice'],'누리 자연탐구','만 3~4세 시각 변별(만 5세 기본 제외)',{choice:6,hand:10,trace:12}),
+ 'logic:odd':QCAT_DEF('logic','다른 것 찾기','3-1','8-3',['3-1','8-3'],['choice'],'누리 자연탐구 / 2수04-01','3세 색·모양 → 4~5세 종류 분류(🐶🐱🐰🚗) → 6세+ 속성·서식지',{choice:9,hand:13,trace:14}),
+ 'logic:pattern':QCAT_DEF('logic','색·모양 규칙','3-1','8-3',['3-1','8-3'],['choice'],'누리 자연탐구 / 2수02-01','3세 ABAB → 4세 ABC → 5세 AAB/ABB → 6세 중간 빈칸 → 7세 확장 규칙',{choice:10,hand:14,trace:15}),
+ 'logic:memory':QCAT_DEF('logic','그림 순서 기억','3-2','8-3',['4-1','8-3'],['choice'],'누리 자연탐구(기억)','2개 → 3개 → 3~4개 → 4~5개 → 5~6개 순서 기억',{choice:12,hand:16,trace:17}),
+ 'logic:size':QCAT_DEF('logic','크기 비교','3-1','8-3',['3-1','8-3'],['choice'],'누리 자연탐구 / 2수03-06','3세 2개 비교 → 4세 3개 → 5세 4개 중 두 번째(SVG) → 6세+ 조건 비교',{choice:9,hand:13,trace:14}),
+ 'logic:classify':QCAT_DEF('logic','종류별 분류','4-1','8-3',['4-2','8-3'],['choice'],'누리 자연탐구 / 2수04-01','동물·과일·탈것·문구·옷 기준 분류',{choice:10,hand:14,trace:15}),
+ 'logic:direction':QCAT_DEF('logic','위치와 방향','4-1','8-3',['4-2','8-3'],['choice'],'누리 자연탐구 / 2수03-03','위·아래·왼쪽·오른쪽 → 격자 이동 위치 추론',{choice:11,hand:15,trace:16}),
+ 'logic:spatial':QCAT_DEF('logic','공간지각·도형 회전','4-2','8-3',['5-1','8-3'],['choice'],'2수03-01·02','회전 도형 찾기 → 90° 회전 → 대칭·쌓기나무 개수',{choice:12,hand:16,trace:17}),
+ 'logic:deduce':QCAT_DEF('logic','논리적 추론','5-1','8-3',['5-1','8-3'],['choice'],'누리·초등 추론','간단한 힌트 2~3개로 정답 찾기(순서·범인·조건)',{choice:14,hand:18,trace:19}),
+ // 생활·자연 탐구 (6)
+ 'life:nature':QCAT_DEF('life','동식물 분류','3-1','8-3',['3-1','8-3'],['choice'],'누리 자연탐구 / 2슬(생태)','육지·바다·하늘 동물, 식물과 열매 특징',{choice:9,hand:13,trace:14}),
+ 'life:season':QCAT_DEF('life','계절과 날씨','3-1','8-3',['3-1','8-3'],['choice'],'누리 / 2바03-02(계절)','봄·여름·가을·겨울 옷차림·날씨·활동',{choice:9,hand:13,trace:14}),
+ 'life:commonsense':QCAT_DEF('life','생활 상식','3-1','8-3',['3-1','8-3'],['choice'],'누리 신체·사회 / 2바01','위생·식습관·인사·정리정돈 기본 상식',{choice:9,hand:13,trace:14}),
+ 'life:traffic':QCAT_DEF('life','교통안전','3-1','8-3',['3-1','8-3'],['choice'],'누리 안전 / 2바01-01','신호등·횡단보도·안전벨트·길 건너기',{choice:9,hand:13,trace:14}),
+ 'life:tool':QCAT_DEF('life','물건의 용도','3-1','8-3',['3-1','8-3'],['choice'],'누리 생활 탐구','가위·칫솔·우산·연필 등 상황에 맞는 도구',{choice:9,hand:13,trace:14}),
+ 'life:routine':QCAT_DEF('life','일상생활 순서','3-1','8-3',['3-1','8-3'],['choice'],'누리 건강한 생활','기상→양치→등원, 손 씻기, 씨앗 자람 순서',{choice:10,hand:14,trace:15})
+};
+const STUDY_TYPES=Object.fromEntries(Object.entries(QUESTION_CATALOG).map(([k,v])=>[k,[v.subject,v.name]]));
+const STUDY_TYPE_KEYS=new Set(Object.keys(STUDY_TYPES));
+const MINHU_EXCLUDED_TYPES=['english:match','english:word','english:picture','english:order','english:wordChoice','english:easyWord','hangul:word','hangul:easyWord','hangul:spelling','math:clock'];
+function stageInRange(stage,rangePair){if(!Array.isArray(rangePair)||rangePair.length!==2)return true;const idx=stageIndex(stage);return idx>=stageIndex(rangePair[0])&&idx<=stageIndex(rangePair[1])}
+function availableQuestionTypes(){return [...STUDY_TYPE_KEYS]}
+function defaultQuestionTypes(role='dohu',stage=recommendedAgeStage(role)){
+ const st=isValidStage(stage)?stage:recommendedAgeStage(role);
+ return [...STUDY_TYPE_KEYS].filter(k=>stageInRange(st,QUESTION_CATALOG[k].defaultRange));
+}
 // Keep V124 device-local settings as fallbacks; only explicit parent changes
-// become encrypted, per-child events. Merge each field independently.
-// V130 migrates pre-V130 default 100% (1.0) counterScale/attackScale to the new
-// child defaults (140% / 120%), while preserving parent edits made in V130+.
-const CONFIG_FIELDS=['subject','level','counterScale','attackScale','questionTypes','handRatio','traceRatio'];
+// become encrypted, per-child events. Merge each field & sub-key independently.
+const CONFIG_FIELDS=['subject','level','stage','counterScale','attackScale','questionTypes','handRatio','traceRatio','typeOverrides','raidBalance'];
+function validTypeOverrideEntry(e){
+ if(!e||typeof e!=='object'||Array.isArray(e))return false;
+ const ks=Object.keys(e);if(!ks.length)return false;
+ return ks.every(k=>{
+  const v=e[k];
+  if(k==='enabled')return typeof v==='boolean';
+  if(k==='stage')return v===null||isValidStage(v);
+  if(k==='weight')return Number.isInteger(v)&&v>=10&&v<=300;
+  if(k==='handRatio'||k==='traceRatio')return v===null||(Number.isInteger(v)&&v>=0&&v<=100);
+  return false;
+ });
+}
+function validTypeOverrides(obj){
+ if(!obj||typeof obj!=='object'||Array.isArray(obj))return false;
+ const ks=Object.keys(obj);if(!ks.length||ks.length>STUDY_TYPE_KEYS.size)return false;
+ return ks.every(k=>STUDY_TYPE_KEYS.has(k)&&validTypeOverrideEntry(obj[k]));
+}
 function validConfigPatch(p){
  if(!p||typeof p!=='object'||Array.isArray(p))return false;
  const keys=Object.keys(p);
  return keys.length>0&&keys.every(k=>CONFIG_FIELDS.includes(k)&&(
- k==='subject'?['mixed','hangul','math','english','logic'].includes(p[k]):
+ k==='subject'?['mixed',...SUBJECT_KEYS].includes(p[k]):
  k==='level'?[1,2].includes(p[k]):
+ k==='stage'?isValidStage(p[k]):
  k==='questionTypes'?Array.isArray(p[k])&&p[k].length>0&&p[k].length<=STUDY_TYPE_KEYS.size&&new Set(p[k]).size===p[k].length&&p[k].every(x=>STUDY_TYPE_KEYS.has(x)):
+ k==='typeOverrides'?validTypeOverrides(p[k]):
+ k==='raidBalance'?validRaidBalancePatch(p[k]):
  (k==='handRatio'||k==='traceRatio')?Number.isInteger(p[k])&&p[k]>=0&&p[k]<=100:
  typeof p[k]==='number'&&Number.isFinite(p[k])&&p[k]===clampScale(p[k],0.7,k==='counterScale'?1.8:1.6)));
 }
 function configUpdates(role){return Object.values(events()[role]||{}).filter(e=>e.kind==='raidConfig'&&validEvent(e))}
-function defaultRoleConfigPatch(role){const def=DEFAULT_CHILD_CONFIG[role]||DEFAULT_CHILD_CONFIG.dohu;return {...def,questionTypes:defaultQuestionTypes(role)}}
+function defaultRoleConfigPatch(role){
+ const def=DEFAULT_CHILD_CONFIG[role]||DEFAULT_CHILD_CONFIG.dohu,stage=recommendedAgeStage(role);
+ return {...def,stage,level:stageToLegacyLevel(stage),questionTypes:defaultQuestionTypes(role,stage)};
+}
 function roleConfig(role){
- const rawCfg=read(SETTINGS,{}),def=DEFAULT_CHILD_CONFIG[role]||DEFAULT_CHILD_CONFIG.dohu,d=rawCfg?.difficulty?.[role],t=rawCfg?.tuning?.[role],migrated=!!rawCfg?.v130TuningMigrated?.[role];
- const out={...def,questionTypes:defaultQuestionTypes(role)},latest={};
- if(['mixed','hangul','math','english','logic'].includes(d?.subject))out.subject=d.subject;
+ const rawCfg=read(SETTINGS,{}),def=DEFAULT_CHILD_CONFIG[role]||DEFAULT_CHILD_CONFIG.dohu,recStage=recommendedAgeStage(role);
+ const d=rawCfg?.difficulty?.[role],t=rawCfg?.tuning?.[role],migrated=!!rawCfg?.v130TuningMigrated?.[role];
+ const out={...def,stage:recStage,level:stageToLegacyLevel(recStage),questionTypes:defaultQuestionTypes(role,recStage),typeOverrides:{},raidBalance:{solo:{...RAID_BALANCE_DEFAULTS.solo},cooperative:{...RAID_BALANCE_DEFAULTS.cooperative}}};
+ out.recommendedStage=recStage;out.hasExplicitStage=false;out.hasExplicitLevel=false;
+ const latest={},ovLatest={},rbLatest={solo:{},cooperative:{}};
+ if(['mixed',...SUBJECT_KEYS].includes(d?.subject))out.subject=d.subject;
  if(Number(d?.level)===2)out.level=2;else if(Number(d?.level)===1)out.level=1;
  if(Number.isFinite(Number(t?.counterScale))&&(migrated||Number(t.counterScale)!==1))out.counterScale=clampScale(t.counterScale,0.7,1.8,def.counterScale);
  if(Number.isFinite(Number(t?.attackScale))&&(migrated||Number(t.attackScale)!==1))out.attackScale=clampScale(t.attackScale,0.7,1.6,def.attackScale);
  if(Number.isFinite(Number(rawCfg?.ratios?.[role]?.handRatio)))out.handRatio=clampRatio(rawCfg.ratios[role].handRatio,def.handRatio);
  if(Number.isFinite(Number(rawCfg?.ratios?.[role]?.traceRatio)))out.traceRatio=clampRatio(rawCfg.ratios[role].traceRatio,def.traceRatio);
+ const newer=(prev,e)=>!prev||e.at>prev.at||(e.at===prev.at&&e.id>prev.id);
  for(const e of configUpdates(role)){
   const isLegacy=!(Number(e.configVersion)>=130);
   for(const k of Object.keys(e.config)){
    if(isLegacy&&(k==='counterScale'||k==='attackScale')&&e.config[k]===1)continue;
-   const prev=latest[k];if(!prev||e.at>prev.at||(e.at===prev.at&&e.id>prev.id)){latest[k]=e;out[k]=e.config[k]}
+   if(k==='typeOverrides'){
+    for(const [tk,entry] of Object.entries(e.config.typeOverrides)){
+     ovLatest[tk]||={};out.typeOverrides[tk]||={};
+     for(const [sk,sv] of Object.entries(entry)){
+      if(newer(ovLatest[tk][sk],e)){ovLatest[tk][sk]=e;out.typeOverrides[tk][sk]=sv}
+     }
+    }
+    continue;
+   }
+   if(k==='raidBalance'){
+    for(const [mode,entry] of Object.entries(e.config.raidBalance)){
+     if(mode!=='solo'&&mode!=='cooperative')continue;
+     for(const [sk,sv] of Object.entries(entry)){
+      if(newer(rbLatest[mode][sk],e)){rbLatest[mode][sk]=e;out.raidBalance[mode][sk]=sv}
+     }
+    }
+    continue;
+   }
+   if(newer(latest[k],e)){latest[k]=e;out[k]=e.config[k]}
   }
  }
- out.questionTypes=out.questionTypes.filter(k=>availableQuestionTypes(role).includes(k));if(!out.questionTypes.length)out.questionTypes=defaultQuestionTypes(role);
+ out.hasExplicitStage=!!latest.stage;out.hasExplicitLevel=!!latest.level;
+ if(out.hasExplicitStage&&!out.hasExplicitLevel)out.level=stageToLegacyLevel(out.stage);
+ if(latest.questionTypes){
+  const list=new Set(latest.questionTypes.config.questionTypes);
+  const v131List=Number(latest.questionTypes.configVersion)>=131;
+  // Preserve pre-V131 explicit selections; new V131 types use age defaultRange unless explicitly overridden.
+  const defSet=new Set(defaultQuestionTypes(role,out.stage));
+  const merged=[];
+  for(const k of STUDY_TYPE_KEYS){
+   const ov=out.typeOverrides[k]?.enabled;
+   if(typeof ov==='boolean'){if(ov)merged.push(k);continue}
+   if(list.has(k)){merged.push(k);continue}
+   if(!v131List&&!['math:count','math:compare','math:seq','math:calc','math:blank','math:mul','hangul:jamo','hangul:emoji','hangul:initial','hangul:word','hangul:easyWord','english:match','english:next','english:picture','english:word','english:wordChoice','english:easyWord','math:picture','math:clock','hangul:same','hangul:opposite','hangul:spelling','english:case','english:recognize','english:link','english:order','english:color','logic:pattern','logic:odd','logic:memory','logic:size','logic:match'].includes(k)&&defSet.has(k))merged.push(k);
+  }
+  out.questionTypes=merged;
+ }else{
+  const defSet=new Set(defaultQuestionTypes(role,out.stage));
+  out.questionTypes=[...STUDY_TYPE_KEYS].filter(k=>{
+   const ov=out.typeOverrides[k]?.enabled;
+   return typeof ov==='boolean'?ov:defSet.has(k);
+  });
+ }
+ if(!out.questionTypes.length)out.questionTypes=defaultQuestionTypes(role,out.stage);
  return out;
 }
+function roleStage(role){return roleConfig(role).stage}
 function roleDifficulty(role){const {subject,level}=roleConfig(role);return {subject,level}}
 function roleTuning(role){const {counterScale,attackScale}=roleConfig(role);return {counterScale,attackScale}}
+function effectiveTypeConfig(role,typeKey,cfg=roleConfig(role)){
+ const spec=QUESTION_CATALOG[typeKey],ov=cfg.typeOverrides?.[typeKey]||{},def=DEFAULT_CHILD_CONFIG[role]||DEFAULT_CHILD_CONFIG.dohu;
+ if(!spec)return null;
+ const enabled=typeof ov.enabled==='boolean'?ov.enabled:cfg.questionTypes.includes(typeKey);
+ const rawStage=isValidStage(ov.stage)?ov.stage:cfg.stage;
+ const stage=clampStage(rawStage,spec.minStage,spec.maxStage);
+ const weight=Number.isInteger(ov.weight)?Math.max(10,Math.min(300,ov.weight)):spec.defaultWeight;
+ const handRatio=Number.isInteger(ov.handRatio)?clampRatio(ov.handRatio,def.handRatio):clampRatio(cfg.handRatio,def.handRatio);
+ const traceRatio=Number.isInteger(ov.traceRatio)?clampRatio(ov.traceRatio,def.traceRatio):clampRatio(cfg.traceRatio,def.traceRatio);
+ return {typeKey,spec,enabled,stage,stageIsOverride:isValidStage(ov.stage),weight,handRatio,traceRatio,handIsOverride:Number.isInteger(ov.handRatio),traceIsOverride:Number.isInteger(ov.traceRatio)};
+}
+function effectiveRaidBalance(mode='cooperative',roles=ROLES){
+ const m=mode==='solo'?'solo':'cooperative',list=(roles||[]).filter(r=>ROLES.includes(r));
+ if(!list.length)return {...RAID_BALANCE_DEFAULTS[m]};
+ const latest={};const out={...RAID_BALANCE_DEFAULTS[m]};
+ const newer=(prev,e)=>!prev||e.at>prev.at||(e.at===prev.at&&e.id>prev.id);
+ for(const r of list){
+  for(const e of configUpdates(r)){
+   const entry=e.config?.raidBalance?.[m];if(!entry)continue;
+   for(const [k,v] of Object.entries(entry)){
+    if(RAID_BALANCE_LIMITS[k]&&newer(latest[k],e)){latest[k]=e;out[k]=v}
+   }
+  }
+ }
+ return cleanRaidBalanceMode(out);
+}
 function setRoleConfig(role,patch){
  if(!ROLES.includes(role)||!validConfigPatch(patch))throw Error('학습 설정을 확인해 주세요.');
- // A new explicit edit supersedes all revisions this device has already seen,
- // even if a previously connected device's clock was ahead.
  const at=configUpdates(role).reduce((n,e)=>Math.max(n,e.at+1),Date.now());
  const e=addEvent(role,'raidConfig',{at,config:patch,configVersion:APP_VERSION});
  if('counterScale' in patch||'attackScale' in patch){const s=read(SETTINGS,{});s.v130TuningMigrated={...s.v130TuningMigrated,[role]:true};saveSettings({...settings(),...s,v130TuningMigrated:s.v130TuningMigrated})}
  syncState[role]=validCode(codeText(settings().codes[role]))?'설정 저장 · 동기화 대기':'이 기기에 설정 저장 · 계정 연결 후 동기화';
  refreshSync();return e;
 }
+function enabledQuestionTypes(role,config=roleConfig(role)){
+ const enabled=config.questionTypes.filter(k=>STUDY_TYPE_KEYS.has(k));
+ const all=enabled.length?enabled:defaultQuestionTypes(role,config.stage);
+ const selected=all.filter(k=>STUDY_TYPES[k][0]===config.subject);
+ return config.subject==='mixed'||!selected.length?all:selected;
+}
 function counterScaleFor(roles){const list=(roles||[]).filter(r=>ROLES.includes(r));if(!list.length)return 1.4;return list.reduce((s,r)=>s+roleTuning(r).counterScale,0)/list.length}
 function events(){const d=read(STORE,{dohu:{},minhu:{}});for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(!k?.startsWith(STORE+':'))continue;const role=k.split(':')[1];if(!ROLES.includes(role))continue;const ev=read(k,null);if(validEvent(ev)){d[role]||={};d[role][ev.id]=ev}}return d}
 function merge(role,incoming){if(!ROLES.includes(role))throw Error('잘못된 프로필');for(const ev of incoming){if(!validEvent(ev))continue;const k=STORE+':'+role+':'+ev.id;if(localStorage.getItem(k)===null)localStorage.setItem(k,JSON.stringify(ev))}}
-const STUDY_TYPES={
- 'math:count':['math','개수 세기'],
- 'math:compare':['math','크기 비교'],
- 'math:seq':['math','규칙 찾기'],
- 'math:calc':['math','계산하기'],
- 'math:blank':['math','수학 빈칸'],
- 'math:mul':['math','곱셈·묶어 세기'],
- 'hangul:jamo':['hangul','한글 빈칸'],
- 'hangul:emoji':['hangul','그림 보고 쓰기'],
- 'hangul:initial':['hangul','초성 퀴즈'],
- 'hangul:word':['hangul','한글 보고 쓰기'],
- 'hangul:easyWord':['hangul','쉬운 한글 단어 쓰기'],
- 'english:match':['english','영어 같은 글자'],
- 'english:next':['english','영어 다음 글자'],
- 'english:picture':['english','영어 그림 첫 글자'],
- 'english:word':['english','영어 단어 완성'],
- 'english:wordChoice':['english','영어 단어 고르기'],
- 'english:easyWord':['english','쉬운 영어 단어 쓰기'],
- 'math:picture':['math','그림 더하기·빼기'],
- 'math:clock':['math','시계 읽기'],
- 'hangul:same':['hangul','같은 글자 찾기'],
- 'hangul:opposite':['hangul','반대말'],
- 'hangul:spelling':['hangul','바른 글자 찾기'],
- 'english:case':['english','대문자·소문자 구별'],
- 'english:recognize':['english','알파벳 인지'],
- 'english:link':['english','그림 영어 단어 → 첫 글자'],
- 'english:order':['english','영어 글자 순서'],
- 'english:color':['english','영어 색깔'],
- 'logic:pattern':['logic','색·모양 규칙'],
- 'logic:odd':['logic','다른 것 찾기'],
- 'logic:memory':['logic','그림 순서'],
- 'logic:size':['logic','크기 비교'],
- 'logic:match':['logic','같은 그림 찾기']
-};
-const STUDY_TYPE_KEYS=new Set(Object.keys(STUDY_TYPES));
-const SUBJECT_NAMES={math:'수학',hangul:'한글',english:'영어',logic:'사고력'};
-const MINHU_EXCLUDED_TYPES=['english:match','english:word','english:picture','english:order','english:wordChoice','english:easyWord','hangul:word','hangul:easyWord','hangul:spelling','math:clock'];
-function availableQuestionTypes(role){return [...STUDY_TYPE_KEYS].filter(k=>role!=='minhu'||!MINHU_EXCLUDED_TYPES.includes(k))}
-function defaultQuestionTypes(role){return availableQuestionTypes(role).filter(k=>!['hangul:word','english:match'].includes(k)&&(role!=='minhu'||!['math:mul','hangul:opposite'].includes(k)))}
-function enabledQuestionTypes(role,config=roleConfig(role)){const enabled=(config.questionTypes||defaultQuestionTypes(role)).filter(k=>availableQuestionTypes(role).includes(k));const all=enabled.length?enabled:defaultQuestionTypes(role),selected=all.filter(k=>STUDY_TYPES[k][0]===config.subject);return config.subject==='mixed'||!selected.length?all:selected}
-
 const STUDY_LOG='familyRaidStudyLogV1';
-function validStudyStat(x){return !!x&&typeof x==='object'&&STUDY_TYPE_KEYS.has(x.k)&&STUDY_TYPES[x.k][0]===x.s&&(x.l===1||x.l===2)&&(x.h===0||x.h===1||x.h===2)&&Number.isSafeInteger(x.n)&&x.n>=1&&x.n<=500&&Number.isSafeInteger(x.ok)&&x.ok>=0&&x.ok<=x.n&&Number.isSafeInteger(x.sk)&&x.sk>=0&&x.ok+x.sk<=x.n&&Number.isSafeInteger(x.w)&&x.w>=0&&x.w<=2000&&Number.isSafeInteger(x.ms)&&x.ms>=0&&x.ms<=36000000&&Number.isSafeInteger(x.maxMs)&&x.maxMs>=0&&x.maxMs<=180000}
+function validStudyStat(x){
+ return !!x&&typeof x==='object'&&STUDY_TYPE_KEYS.has(x.k)&&STUDY_TYPES[x.k][0]===x.s&&(x.l===1||x.l===2)&&(x.h===0||x.h===1||x.h===2)&&
+ (x.st===undefined||x.st===null||isValidStage(x.st))&&
+ (x.re===undefined||(Number.isSafeInteger(x.re)&&x.re>=0&&x.re<=2000))&&
+ (x.eu===undefined||(Number.isSafeInteger(x.eu)&&x.eu>=0&&x.eu<=2000))&&
+ Number.isSafeInteger(x.n)&&x.n>=1&&x.n<=500&&Number.isSafeInteger(x.ok)&&x.ok>=0&&x.ok<=x.n&&Number.isSafeInteger(x.sk)&&x.sk>=0&&x.ok+x.sk<=x.n&&Number.isSafeInteger(x.w)&&x.w>=0&&x.w<=2000&&Number.isSafeInteger(x.ms)&&x.ms>=0&&x.ms<=36000000&&Number.isSafeInteger(x.maxMs)&&x.maxMs>=0&&x.maxMs<=180000;
+}
 const AVATAR_OPTS={
  hair:[['spiky','뾰족 머리','⚡'],['bob','동글 머리','🍄'],['curly','곱슬 머리','☁'],['ponytail','묶은 머리','🎀'],['twin','양갈래','✨'],['wave','물결 머리','🌊']],
  hairColor:[['dark','까망','#242936'],['brown','갈색','#7b4b2a'],['gold','금발','#e7b63c'],['blue','파랑','#3c78d8'],['red','빨강','#d84a4a'],['mint','민트','#35b59c']],
@@ -147,7 +346,8 @@ function validEvent(e){if(!e||typeof e.id!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.
  if(e.kind==='import')return Array.isArray(e.items)&&e.items.length<=4096&&e.items.every(m=>validMon(m)&&['writing','silhouette'].includes(m.route)&&Number.isSafeInteger(m.count)&&m.count>0&&m.count<1000000);
  if(e.kind==='itemImport')return Number.isSafeInteger(e.writing)&&e.writing>=0&&e.writing<1000000&&Number.isSafeInteger(e.silhouette)&&e.silhouette>=0&&e.silhouette<1000000;
  if(e.kind==='itemSpend')return true;
- if(e.kind==='caught')return validMon(e.mon)&&['writing','silhouette','raid'].includes(e.route)&&Number.isSafeInteger(e.xp)&&e.xp>=0&&e.xp<=1000&&(e.special===undefined||typeof e.special==='boolean');
+ if(e.kind==='keySpend')return Number.isInteger(e.count)&&e.count>=1&&e.count<=10&&typeof e.roomId==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(e.roomId);
+ if(e.kind==='caught')return validMon(e.mon)&&['writing','silhouette','raid'].includes(e.route)&&Number.isSafeInteger(e.xp)&&e.xp>=0&&e.xp<=1000&&(e.special===undefined||typeof e.special==='boolean')&&(e.key===undefined||typeof e.key==='boolean');
  if(e.kind==='train')return Number.isInteger(e.monId)&&e.monId>0&&e.monId<=99999&&Number.isSafeInteger(e.xp)&&e.xp>0&&e.xp<=1000;
  if(e.kind==='win')return Number.isSafeInteger(e.xp)&&e.xp>0&&e.xp<=1000;
  if(e.kind==='evolve')return Number.isInteger(e.from)&&e.from>0&&validMon(e.mon)&&[2,4].includes(e.cost)&&['writing','silhouette'].includes(e.route);
@@ -160,7 +360,8 @@ function validEvent(e){if(!e||typeof e.id!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.
  if(e.kind==='raidConfig')return Number.isSafeInteger(e.at)&&e.at>=0&&validConfigPatch(e.config);
  if(e.kind==='study')return ['solo','cooperative'].includes(e.mode)&&(e.v===undefined||(Number.isInteger(e.v)&&e.v>=100&&e.v<=9999))&&Array.isArray(e.stats)&&e.stats.length>=1&&e.stats.length<=128&&e.stats.every(validStudyStat);
  return false}
-function addEvent(role,kind,fields,id=uid()){const at=fields?.at!==undefined?fields.at:(['upgrade','evolve','raidEvolve','awaken','train','chestOpen'].includes(kind)?Object.values(events()[role]||{}).reduce((n,x)=>Math.max(n,x.at+1),Date.now()):Date.now());const e={id,at,kind,...fields};if(!validEvent(e))throw Error('저장할 기록이 올바르지 않아요.');merge(role,[e]);scheduleSync(role,kind==='raidConfig'?'config':'push');return e}
+function addEvent(role,kind,fields,id=uid()){const at=fields?.at!==undefined?fields.at:(['upgrade','evolve','raidEvolve','awaken','train','chestOpen','keySpend'].includes(kind)?Object.values(events()[role]||{}).reduce((n,x)=>Math.max(n,x.at+1),Date.now()):Date.now());const e={id,at,kind,...fields};if(!validEvent(e))throw Error('저장할 기록이 올바르지 않아요.');merge(role,[e]);scheduleSync(role,kind==='raidConfig'?'config':'push');return e}
+const SECRET_ROOM_KEY_COST=10,SECRET_KEY_DROP_GENERAL=0.25,SECRET_KEY_DROP_RAID=0.40;
 function localDateKey(ts=Date.now()){const d=new Date(ts);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 const ROSTER_ROUTES=['raid','writing','silhouette','evolved'];
 const totalOf=p=>ROSTER_ROUTES.reduce((n,r)=>n+(p[r]||0),0);
@@ -179,25 +380,28 @@ function nextTrainerXp(level){const l=Math.max(0,level-1);return 100+35*l+5*l*l}
 function trainerProgress(oldXp,newXp){let level=1+Math.floor(oldXp/100),part=oldXp%100+newXp,needed=nextTrainerXp(level);while(part>=needed){part-=needed;level++;needed=nextTrainerXp(level)}return {level,xpPart:part,xpNeeded:needed}}
 function trainerBenefits(level){return {catchBonus:level>=5?.05:0,hpBonus:level>=10?10:0,attackBonus:level>=15?1.1:1,lootBonus:level>=20?.075:0,energy:level>=25?34:0}}
 function trainerBadges(level){return TRAINER_BADGES.filter(b=>level>=b.level)}
-function makeStudyAgg(){const empty=()=>({n:0,ok:0,sk:0,w:0,ms:0,maxMs:0});return {totals:empty(),subjects:{math:empty(),hangul:empty(),english:empty(),logic:empty()},buckets:new Map(),inputModes:{choice:empty(),hand:empty(),trace:empty()}}}
+function makeStudyAgg(){const empty=()=>({n:0,ok:0,sk:0,w:0,ms:0,maxMs:0,re:0,eu:0});return {totals:empty(),subjects:Object.fromEntries(SUBJECT_KEYS.map(s=>[s,empty()])),buckets:new Map(),byStage:new Map(),inputModes:{choice:empty(),hand:empty(),trace:empty()}}}
 function addStatToAgg(agg,st){
- const add=(o,x)=>{o.n+=x.n;o.ok+=x.ok;o.sk+=x.sk;o.w+=x.w;o.ms+=x.ms;o.maxMs=Math.max(o.maxMs,x.maxMs)};
- const bk=st.k+'|'+st.l+'|'+st.h;let b=agg.buckets.get(bk);
- if(!b){b={s:st.s,k:st.k,label:STUDY_TYPES[st.k]?.[1]||st.k,l:st.l,h:st.h,n:0,ok:0,sk:0,w:0,ms:0,maxMs:0};agg.buckets.set(bk,b)}
- add(b,st);add(agg.subjects[st.s],st);add(agg.totals,st);
+ const add=(o,x)=>{o.n+=x.n;o.ok+=x.ok;o.sk+=x.sk;o.w+=x.w;o.ms+=x.ms;o.maxMs=Math.max(o.maxMs,x.maxMs);o.re+=(x.re||0);o.eu+=(x.eu||0)};
+ const stKey=isValidStage(st.st)?st.st:null,bk=st.k+'|'+(stKey||st.l)+'|'+st.h;let b=agg.buckets.get(bk);
+ if(!b){b={s:st.s,k:st.k,label:STUDY_TYPES[st.k]?.[1]||st.k,l:st.l,st:stKey,h:st.h,n:0,ok:0,sk:0,w:0,ms:0,maxMs:0,re:0,eu:0};agg.buckets.set(bk,b)}
+ add(b,st);if(agg.subjects[st.s])add(agg.subjects[st.s],st);add(agg.totals,st);
+ const sKey=stKey||'기존 기록';let sb=agg.byStage.get(sKey);
+ if(!sb){sb={stage:sKey,n:0,ok:0,sk:0,w:0,ms:0,maxMs:0,re:0,eu:0};agg.byStage.set(sKey,sb)}
+ add(sb,st);
  const mk=st.h===2?'trace':st.h===1?'hand':'choice';add(agg.inputModes[mk],st);
 }
-function finalizeAgg(agg){return {totals:agg.totals,subjects:agg.subjects,buckets:[...agg.buckets.values()],inputModes:agg.inputModes}}
+function finalizeAgg(agg){return {totals:agg.totals,subjects:agg.subjects,buckets:[...agg.buckets.values()],byStage:[...agg.byStage.values()].sort((a,b)=>(isValidStage(a.stage)?stageIndex(a.stage):999)-(isValidStage(b.stage)?stageIndex(b.stage):999)),inputModes:agg.inputModes}}
 function project(list,role='dohu'){
  const map=new Map(),allAgg=makeStudyAgg(),curAgg=makeStudyAgg(),byVer=new Map(),studyRecent=[],studyAllEvents=[];
  const chestsGranted=new Map(),chestsOpened=new Set(),unlockedCosmetics=new Set();
- let xp=0,oldXp=0,newXp=0,wins=0,items=0,baseWriting=0,baseShadow=0,avatar=null,studySessions=0,soloSessions=0,coopSessions=0,unrecordedCount=0;
+ let xp=0,oldXp=0,newXp=0,wins=0,items=0,keys=0,baseWriting=0,baseShadow=0,avatar=null,studySessions=0,soloSessions=0,coopSessions=0,unrecordedCount=0;
  const ensure=m=>{if(!map.has(m.id))map.set(m.id,{...cleanMon(m),writing:0,silhouette:0,raid:0,evolved:0,power:0,monXp:0,specialCount:0,awakened:false});return map.get(m.id)};
  const sorted=Object.values(list||{}).filter(validEvent).sort((a,b)=>a.at-b.at||a.id.localeCompare(b.id));
  for(const e of sorted){if(e.kind==='import')for(const m of e.items){const p=ensure(m);p[m.route]=Math.max(p[m.route],m.count)}
  if(e.kind==='itemImport'){baseWriting=Math.max(baseWriting,e.writing);baseShadow=Math.max(baseShadow,e.silhouette)}}
  items=baseWriting+baseShadow;
- for(const e of sorted){if(e.kind==='caught'){const p=ensure(e.mon);p[e.route]++;if(e.special===true)p.specialCount=(p.specialCount||0)+1;xp+=e.xp;if(e.xpVersion===2)newXp+=e.xp;else oldXp+=e.xp;if(e.reward===true)items++}else if(e.kind==='itemSpend'){items=Math.max(0,items-1)}else if(e.kind==='win'){xp+=e.xp;if(e.xpVersion===2)newXp+=e.xp;else oldXp+=e.xp;wins++}else if(e.kind==='train'){const p=map.get(e.monId);if(p&&totalOf(p)>0)p.monXp+=e.xp}
+ for(const e of sorted){if(e.kind==='caught'){const p=ensure(e.mon);p[e.route]++;if(e.special===true)p.specialCount=(p.specialCount||0)+1;if(e.key===true)keys++;xp+=e.xp;if(e.xpVersion===2)newXp+=e.xp;else oldXp+=e.xp;if(e.reward===true)items++}else if(e.kind==='itemSpend'){items=Math.max(0,items-1)}else if(e.kind==='keySpend'){keys=Math.max(0,keys-e.count)}else if(e.kind==='win'){xp+=e.xp;if(e.xpVersion===2)newXp+=e.xp;else oldXp+=e.xp;wins++}else if(e.kind==='train'){const p=map.get(e.monId);if(p&&totalOf(p)>0)p.monXp+=e.xp}
  else if(e.kind==='evolve'){const p=map.get(e.from);if(p&&p[e.route]>=e.cost+1&&normalOf(p)>=e.cost){p[e.route]-=e.cost;const next=ensure(e.mon);next[e.route]++;next.monXp=Math.max(next.monXp,p.monXp)}}
  else if(e.kind==='raidEvolve'){const p=map.get(e.from);if(p&&totalOf(p)>=e.cost+1&&normalOf(p)>=e.cost){let left=e.cost;for(const route of ROSTER_ROUTES){const used=Math.min(left,p[route]);p[route]-=used;left-=used}const next=ensure(e.mon);next[e.via==='unified'?'evolved':'raid']++;next.monXp=Math.max(next.monXp,p.monXp)}}
  else if(e.kind==='upgrade'){const p=map.get(e.monId);if(p&&totalOf(p)>1&&normalOf(p)>=1){const route=ROSTER_ROUTES.find(k=>p[k]>0);p[route]--;p.power++}}
@@ -210,21 +414,21 @@ function project(list,role='dohu'){
   const vKey=Number.isInteger(e.v)?'V'+e.v:'미기록';
   if(!byVer.has(vKey))byVer.set(vKey,makeStudyAgg());
   const va=byVer.get(vKey),isCur=Number(e.v)===APP_VERSION;
-  let sn=0,sok=0,ssk=0,sw=0,sms=0;
+  let sn=0,sok=0,ssk=0,sw=0,sms=0,sre=0,seu=0;
   for(const st of e.stats){
    addStatToAgg(allAgg,st);addStatToAgg(va,st);if(isCur)addStatToAgg(curAgg,st);
    if(!Number.isInteger(e.v))unrecordedCount+=st.n;
-   sn+=st.n;sok+=st.ok;ssk+=st.sk;sw+=st.w;sms+=st.ms;
+   sn+=st.n;sok+=st.ok;ssk+=st.sk;sw+=st.w;sms+=st.ms;sre+=(st.re||0);seu+=(st.eu||0);
   }
-  studyRecent.push({id:e.id,at:e.at,mode:e.mode,v:e.v||null,n:sn,ok:sok,sk:ssk,w:sw,ms:sms});
+  studyRecent.push({id:e.id,at:e.at,mode:e.mode,v:e.v||null,n:sn,ok:sok,sk:ssk,w:sw,ms:sms,re:sre,eu:seu});
   studyAllEvents.push({id:e.id,at:e.at,mode:e.mode,v:e.v||null,stats:e.stats});
  }}
  const r20Agg=makeStudyAgg(),r20Slice=studyAllEvents.slice(-20);
  for(const ev of r20Slice)for(const st of ev.stats)addStatToAgg(r20Agg,st);
  const byVersion={};for(const [k,a] of byVer)byVersion[k]=finalizeAgg(a);
- const study={sessions:studySessions,soloSessions,coopSessions,unrecordedCount,...finalizeAgg(allAgg),byVersion,currentVersion:{sessions:studyAllEvents.filter(ev=>Number(ev.v)===APP_VERSION).length,...finalizeAgg(curAgg)},recent20:{sessions:r20Slice.length,...finalizeAgg(r20Agg)},recent:studyRecent.slice(-12)};
+ const study={sessions:studySessions,soloSessions,coopSessions,unrecordedCount,...finalizeAgg(allAgg),byVersion,currentVersion:{sessions:studyAllEvents.filter(ev=>Number(ev.v)===APP_VERSION).length,...finalizeAgg(curAgg)},recent20:{sessions:r20Slice.length,...finalizeAgg(r20Agg)},recent:studyRecent.slice(-12),allEvents:studyAllEvents};
  const unopenedChests=[...chestsGranted.values()].filter(c=>!chestsOpened.has(c.id)).sort((a,b)=>a.level-b.level||a.id.localeCompare(b.id));
- return {xp,wins,items,...trainerProgress(oldXp,newXp),avatar:cleanAvatar(role,avatar),unopenedChests,openedChestCount:chestsOpened.size,unlockedCosmetics:[...unlockedCosmetics],study,roster:[...map.values()].filter(m=>totalOf(m)>0).map(m=>{const count=totalOf(m),specialCount=Math.min(count,m.specialCount||0),normalCount=Math.max(0,count-specialCount);return {...m,count,specialCount,normalCount,hasSpecial:specialCount>0,awakened:!!m.awakened,monLevel:monLevelOf(m.monXp)}}).sort((a,b)=>a.id-b.id)}
+ return {xp,wins,items,keys,...trainerProgress(oldXp,newXp),avatar:cleanAvatar(role,avatar),unopenedChests,openedChestCount:chestsOpened.size,unlockedCosmetics:[...unlockedCosmetics],study,roster:[...map.values()].filter(m=>totalOf(m)>0).map(m=>{const count=totalOf(m),specialCount=Math.min(count,m.specialCount||0),normalCount=Math.max(0,count-specialCount);return {...m,count,specialCount,normalCount,hasSpecial:specialCount>0,awakened:!!m.awakened,monLevel:monLevelOf(m.monXp)}}).sort((a,b)=>a.id-b.id)}
 }
 function openTreasureChest(role,chestId){
  const p=profile(role),chest=p.unopenedChests.find(c=>c.id===chestId);
@@ -250,7 +454,22 @@ function needsLegacyRecovery(role){const cfg=settings();return !cfg.accounts?.[r
 function offerLegacy(role){if(!ROLES.includes(role))return;const cfg=settings();if(ROLES.some(importedHere)||!legacyItems().length||cfg.legacyAsked?.[role])return;if(confirm('이 기기의 기존 포획 목록은 아이 구분 없이 저장되어 있어요. 보호자가 '+NAMES[role]+'의 기록임을 확인했다면 가져올까요?')){try{importExisting(role)}catch(e){alert(e.message)}}else{const now=settings();now.legacyAsked={...now.legacyAsked,[role]:true};saveSettings(now)}}
 function collectionFor(role){return profile(role).roster}
 function itemsFor(role){return profile(role).items}
-function captureFor(role,id,name,route,reward=false,special=null){try{const isSpecial=typeof special==='boolean'?special:Math.random()<0.03;addEvent(role,'caught',{mon:{id,name},route,xp:0,reward:!!reward,...(isSpecial?{special:true}:{})});return {saved:true,reward:!!reward,special:isSpecial}}catch(e){console.warn(e);return {saved:false,reward:false,special:false}}}
+function keysFor(role){return profile(role).keys||0}
+function teamKeys(){return ROLES.reduce((s,r)=>s+keysFor(r),0)}
+function spendTeamKeys(cost=SECRET_ROOM_KEY_COST,roomId=uid()){
+ const have={dohu:keysFor('dohu'),minhu:keysFor('minhu')};
+ if(have.dohu+have.minhu<cost)return null;
+ let dSpend=Math.min(have.dohu,Math.ceil(cost/2)),mSpend=Math.min(have.minhu,cost-dSpend);
+ if(dSpend+mSpend<cost)dSpend=Math.min(have.dohu,cost-mSpend);
+ if(dSpend+mSpend<cost)mSpend=Math.min(have.minhu,cost-dSpend);
+ if(dSpend+mSpend<cost)return null;
+ try{
+  if(dSpend>0)addEvent('dohu','keySpend',{count:dSpend,roomId},'keyspend-'+roomId+'-dohu');
+  if(mSpend>0)addEvent('minhu','keySpend',{count:mSpend,roomId},'keyspend-'+roomId+'-minhu');
+  return {roomId,dohu:dSpend,minhu:mSpend,total:dSpend+mSpend};
+ }catch(e){console.warn('Key spend failed',e);return null}
+}
+function captureFor(role,id,name,route,reward=false,special=null,keyDrop=null){try{const isSpecial=typeof special==='boolean'?special:Math.random()<0.03,gotKey=typeof keyDrop==='boolean'?keyDrop:Math.random()<SECRET_KEY_DROP_GENERAL;addEvent(role,'caught',{mon:{id,name},route,xp:0,reward:!!reward,...(isSpecial?{special:true}:{}),...(gotKey?{key:true}:{})});return {saved:true,reward:!!reward,special:isSpecial,key:gotKey}}catch(e){console.warn(e);return {saved:false,reward:false,special:false,key:false}}}
 function spendFor(role){if(itemsFor(role)<1)return false;try{const at=Object.values(events()[role]||{}).reduce((n,e)=>Math.max(n,e.at+1),Date.now());addEvent(role,'itemSpend',{at});return true}catch{return false}}
 function routeLabel(m){return ['손글씨 '+m.writing,'그림자 '+m.silhouette,'레이드 '+m.raid,...(m.evolved?['진화 '+m.evolved]:[])].join(' · ')}
 function legacyCaught(id,name,route){try{const role=settings().active;if(ROLES.includes(role)&&importedHere(role))addEvent(role,'caught',{mon:{id,name},route,xp:0})}catch(e){console.warn('Raid profile record not saved',e)}}
@@ -354,12 +573,18 @@ function scheduleSync(role,reason='auto'){
  if(!ROLES.includes(role)||!settings().codes[role])return;
  clearTimeout(syncTimers[role]);syncTimers[role]=setTimeout(()=>{delete syncTimers[role];return sync(role,'auto')},reason==='push'?PUSH_DELAY_MS:600)
 }
-function studySummaryText(role,p=profile(role)){const st=p.study.totals,cfg=roleConfig(role),summary=st.n?('누적 '+st.n+'문제 · 정답률 '+Math.round(st.ok*100/st.n)+'% · 평균 '+(st.ms/st.n/1000).toFixed(1)+'초 · 오답 '+st.w+'회'):'아직 레이드 풀이 기록이 없어요.';return summary+' · 반격 '+Math.round(cfg.counterScale*100)+'% · 공격 '+Math.round(cfg.attackScale*100)+'%'}
+function studySummaryText(role,p=profile(role)){const st=p.study.totals,cfg=roleConfig(role),summary=st.n?('누적 '+st.n+'문제 · 정답률 '+Math.round(st.ok*100/st.n)+'% · 평균 '+(st.ms/st.n/1000).toFixed(1)+'초 · 오답 '+st.w+'회'):'아직 레이드 풀이 기록이 없어요.';return summary+' · 단계 '+cfg.stage+' · 반격 '+Math.round(cfg.counterScale*100)+'% · 공격 '+Math.round(cfg.attackScale*100)+'%'}
 function refreshSync(){if(!root)return;for(const role of ROLES){const el=root.querySelector('[data-raid-sync="'+role+'"]');if(el)el.textContent=syncState[role];const recovery=root.querySelector('[data-legacy-recovery="'+role+'"]');if(recovery)recovery.hidden=!needsLegacyRecovery(role);const owned=root.querySelector('[data-parent-owned="'+role+'"]'),study=root.querySelector('[data-parent-study="'+role+'"]');if(owned||study){const p=profile(role);if(owned)owned.textContent='보유 '+p.roster.length+'종 '+p.roster.reduce((n,m)=>n+m.count,0)+'마리';if(study)study.textContent=studySummaryText(role,p)}
- const subject=root.querySelector('[data-config-subject="'+role+'"]'),level=root.querySelector('[data-config-level="'+role+'"]');
+ const subject=root.querySelector('[data-config-subject="'+role+'"]'),stageSel=root.querySelector('[data-config-stage="'+role+'"]'),level=root.querySelector('[data-config-level="'+role+'"]');
  const handSel=root.querySelector('[data-config-hand="'+role+'"]'),traceSel=root.querySelector('[data-config-trace="'+role+'"]'),cSel=root.querySelector('[data-config-counter="'+role+'"]'),aSel=root.querySelector('[data-config-attack="'+role+'"]');
- if(subject||level||handSel||traceSel||cSel||aSel){const cfg=roleConfig(role);if(subject)subject.value=cfg.subject;if(level)level.value=String(cfg.level);if(handSel)handSel.value=String(cfg.handRatio);if(traceSel)traceSel.value=String(cfg.traceRatio);if(cSel)cSel.value=String(cfg.counterScale);if(aSel)aSel.value=String(cfg.attackScale);for(const ck of root.querySelectorAll?.('[data-type-role="'+role+'"]')||[])ck.checked=cfg.questionTypes.includes(ck.dataset.questionType)}
+ if(subject||stageSel||level||handSel||traceSel||cSel||aSel){const cfg=roleConfig(role);if(subject)subject.value=cfg.subject;if(stageSel)stageSel.value=cfg.stage;if(level)level.value=String(cfg.level);if(handSel)handSel.value=String(cfg.handRatio);if(traceSel)traceSel.value=String(cfg.traceRatio);if(cSel)cSel.value=String(cfg.counterScale);if(aSel)aSel.value=String(cfg.attackScale);
+  for(const ck of root.querySelectorAll?.('[data-type-role="'+role+'"]')||[]){const tk=ck.dataset.questionType,eff=effectiveTypeConfig(role,tk,cfg);if(eff)ck.checked=eff.enabled}
+  for(const sel of root.querySelectorAll?.('[data-type-stage="'+role+'"]')||[]){const tk=sel.dataset.questionType,ov=cfg.typeOverrides?.[tk];sel.value=isValidStage(ov?.stage)?ov.stage:''}
+  for(const badge of root.querySelectorAll?.('[data-type-applied="'+role+'"]')||[]){const tk=badge.dataset.questionType,eff=effectiveTypeConfig(role,tk,cfg);if(eff)badge.textContent='적용 '+eff.stage+(eff.stageIsOverride?' (개별)':' (전체)')}
+  for(const sel of root.querySelectorAll?.('[data-type-weight="'+role+'"]')||[]){const tk=sel.dataset.questionType,eff=effectiveTypeConfig(role,tk,cfg);if(eff)sel.value=String(eff.weight)}
  }}
+ for(const mode of ['solo','cooperative']){const bal=effectiveRaidBalance(mode);for(const el of root.querySelectorAll?.('[data-raid-balance-mode="'+mode+'"]')||[]){const fk=el.dataset.raidBalanceField;if(fk&&fk in bal)el.value=String(bal[fk])}}
+}
 window.addEventListener('online',()=>autoSyncRoles().forEach(scheduleSync));window.addEventListener('storage',e=>{if(e.key?.startsWith(STORE))refreshSync()});
 setInterval(()=>{if(!document.hidden)autoSyncRoles().forEach(r=>sync(r,'auto'))},AUTO_TICK_MS);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)flushUnsentOnHide();else autoSyncRoles().forEach(scheduleSync)});
@@ -422,80 +647,550 @@ const EASY_HANGUL_WORDS=[
  ['🚌','버스','탈것']
 ];
 const EASY_HANGUL_SET=new Set(EASY_HANGUL_WORDS.map(x=>x[1]));
-function buildClockSvg(hour){
- const h=((Number(hour)||12)%12),ang=(h*30-90)*Math.PI/180,hx=70+Math.cos(ang)*30,hy=70+Math.sin(ang)*30;
+function buildClockSvg(hour,minute=0){
+ const h=((Number(hour)||12)%12),m=Math.max(0,Math.min(59,Number(minute)||0));
+ const hAng=((h+m/60)*30-90)*Math.PI/180,hx=70+Math.cos(hAng)*30,hy=70+Math.sin(hAng)*30;
+ const mEnd=m===0?{x:'70',y:'20'}:(()=>{const ma=(m*6-90)*Math.PI/180;return {x:(70+Math.cos(ma)*48).toFixed(1),y:(70+Math.sin(ma)*48).toFixed(1)}})();
  let ticks='';for(let i=1;i<=12;i++){const a=(i*30-90)*Math.PI/180,tx=70+Math.cos(a)*51,ty=70+Math.sin(a)*51;ticks+='<text x="'+tx.toFixed(1)+'" y="'+(ty+4.5).toFixed(1)+'" text-anchor="middle" font-size="13" font-weight="800" fill="#1b3042">'+i+'</text>'}
- return '<svg class="raidClockSvg" viewBox="0 0 140 140" role="img" aria-label="아날로그 정각 시계"><circle cx="70" cy="70" r="64" fill="#fffdf7" stroke="#2c7a7b" stroke-width="5"/>'+ticks+'<line x1="70" y1="70" x2="70" y2="20" stroke="#2563eb" stroke-width="4" stroke-linecap="round"/><line x1="70" y1="70" x2="'+hx.toFixed(1)+'" y2="'+hy.toFixed(1)+'" stroke="#dc2626" stroke-width="6.5" stroke-linecap="round"/><circle cx="70" cy="70" r="5" fill="#1b3042"/></svg>';
+ const aria=m===0?'아날로그 정각 시계':'아날로그 시계';
+ return '<svg class="raidClockSvg" viewBox="0 0 140 140" role="img" aria-label="'+aria+'"><circle cx="70" cy="70" r="64" fill="#fffdf7" stroke="#2c7a7b" stroke-width="5"/>'+ticks+'<line x1="70" y1="70" x2="'+mEnd.x+'" y2="'+mEnd.y+'" stroke="#2563eb" stroke-width="4" stroke-linecap="round"/><line x1="70" y1="70" x2="'+hx.toFixed(1)+'" y2="'+hy.toFixed(1)+'" stroke="#dc2626" stroke-width="6.5" stroke-linecap="round"/><circle cx="70" cy="70" r="5" fill="#1b3042"/></svg>';
 }
+function buildMeasureSvg(cfg){
+ if(cfg.kind==='ruler'){
+  const len=cfg.len,max=cfg.max||10,step=180/max,x0=18,barW=len*step;
+  let marks='';for(let i=0;i<=max;i++){const x=x0+i*step;marks+='<line x1="'+x.toFixed(1)+'" y1="54" x2="'+x.toFixed(1)+'" y2="'+(i%5===0?72:66)+'" stroke="#334155" stroke-width="'+(i%5===0?2:1.2)+'"/><text x="'+x.toFixed(1)+'" y="86" text-anchor="middle" font-size="10" font-weight="700" fill="#1e293b">'+i+'</text>'}
+  return '<svg class="raidCueSvg" viewBox="0 0 220 96" role="img" aria-label="길이 눈금자"><rect x="'+x0+'" y="22" width="'+barW.toFixed(1)+'" height="20" rx="6" fill="'+(cfg.color||'#0ea5e9')+'" stroke="#0369a1" stroke-width="2"/><line x1="'+x0+'" y1="54" x2="'+(x0+max*step)+'" y2="54" stroke="#334155" stroke-width="2.5"/>'+marks+'</svg>';
+ }
+ if(cfg.kind==='balance'){
+  const leftHeavy=!!cfg.leftHeavy,tilt=leftHeavy?-10:10;
+  return '<svg class="raidCueSvg" viewBox="0 0 220 100" role="img" aria-label="양팔 저울"><polygon points="100,90 120,90 110,60" fill="#64748b"/><g transform="rotate('+tilt+' 110 56)"><rect x="34" y="52" width="152" height="8" rx="4" fill="#334155"/><text x="58" y="42" text-anchor="middle" font-size="24">'+cfg.left+'</text><text x="162" y="42" text-anchor="middle" font-size="24">'+cfg.right+'</text></g><circle cx="110" cy="56" r="5" fill="#0f172a"/></svg>';
+ }
+ const bars=cfg.bars||[],maxV=Math.max(1,...bars.map(b=>b.v));
+ const rows=bars.map((b,i)=>{const y=12+i*24,w=Math.round((b.v/maxV)*145);return '<text x="14" y="'+(y+14)+'" font-size="13" font-weight="800" fill="#0f172a">'+b.label+'</text><rect x="38" y="'+y+'" width="'+w+'" height="17" rx="5" fill="'+b.color+'" stroke="#1e293b" stroke-width="1.2"/>'+(cfg.showVal?'<text x="'+(44+w)+'" y="'+(y+13)+'" font-size="11" font-weight="800" fill="#334155">'+b.v+'cm</text>':'')}).join('');
+ return '<svg class="raidCueSvg" viewBox="0 0 225 '+(14+bars.length*24)+'" role="img" aria-label="길이 비교 막대">'+rows+'</svg>';
+}
+function buildSizeOrderSvg(items){
+ const n=items.length,w=Math.max(210,n*56),gap=w/n;
+ const shapes=items.map((it,i)=>{const cx=gap*i+gap/2,r=it.r,fill=it.color;return '<circle cx="'+cx.toFixed(1)+'" cy="42" r="'+r+'" fill="'+fill+'" stroke="#1e293b" stroke-width="2"/><text x="'+cx.toFixed(1)+'" y="84" text-anchor="middle" font-size="13" font-weight="800" fill="#0f172a">'+it.label+'</text>'}).join('');
+ return '<svg class="raidCueSvg" viewBox="0 0 '+w+' 96" role="img" aria-label="크기 비교 도형">'+shapes+'</svg>';
+}
+function buildGridSvg(cols,rows,cells){
+ const s=38,pad=12,w=cols*s+pad*2,h=rows*s+pad*2;
+ let out='';
+ for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+  const x=pad+c*s,y=pad+r*s,val=cells?.[r+','+c]||'';
+  out+='<rect x="'+x+'" y="'+y+'" width="'+s+'" height="'+s+'" rx="6" fill="'+(val==='★'?'#fef08a':val?'#e0f2fe':'#fffdf7')+'" stroke="#64748b" stroke-width="1.6"/>';
+  if(val)out+='<text x="'+(x+s/2)+'" y="'+(y+s/2+7)+'" text-anchor="middle" font-size="19" font-weight="800" fill="#0f172a">'+val+'</text>';
+ }
+ return '<svg class="raidCueSvg" viewBox="0 0 '+w+' '+h+'" role="img" aria-label="위치 격자">'+out+'</svg>';
+}
+function buildSpatialSvg(cfg){
+ if(cfg.kind==='cubes'){
+  const drawCube=(x,y,col='#60a5fa')=>'<polygon points="'+x+','+y+' '+(x+16)+','+(y-8)+' '+(x+32)+','+y+' '+(x+16)+','+(y+8)+'" fill="#bfdbfe" stroke="#1e3a8a" stroke-width="1.2"/><polygon points="'+x+','+y+' '+(x+16)+','+(y+8)+' '+(x+16)+','+(y+24)+' '+x+','+(y+16)+'" fill="'+col+'" stroke="#1e3a8a" stroke-width="1.2"/><polygon points="'+(x+16)+','+(y+8)+' '+(x+32)+','+y+' '+(x+32)+','+(y+16)+' '+(x+16)+','+(y+24)+'" fill="#2563eb" stroke="#1e3a8a" stroke-width="1.2"/>';
+  const bodies=(cfg.blocks||[]).map(([bx,by,bz])=>drawCube(70+bx*18-by*14,58-bz*16+bx*6+by*7)).join('');
+  return '<svg class="raidCueSvg" viewBox="0 0 210 108" role="img" aria-label="쌓기나무">'+bodies+'</svg>';
+ }
+ if(cfg.kind==='traffic'){
+  const active=cfg.light||'red';
+  return '<svg class="raidCueSvg" viewBox="0 0 180 68" role="img" aria-label="신호등"><rect x="20" y="8" width="140" height="52" rx="16" fill="#1e293b" stroke="#475569" stroke-width="3"/><circle cx="52" cy="34" r="16" fill="'+(active==='red'?'#ef4444':'#451a1a')+'" stroke="'+(active==='red'?'#fca5a5':'#334155')+'" stroke-width="2"/><circle cx="90" cy="34" r="16" fill="'+(active==='yellow'?'#facc15':'#42380c')+'" stroke="'+(active==='yellow'?'#fef08a':'#334155')+'" stroke-width="2"/><circle cx="128" cy="34" r="16" fill="'+(active==='green'?'#22c55e':'#103b22')+'" stroke="'+(active==='green'?'#86efac':'#334155')+'" stroke-width="2"/></svg>';
+ }
+ const glyph=(type,cx,cy,rot,col)=>{
+  const g=type==='arrow'?'<path d="M-12,5 L-12,-5 L2,-5 L2,-12 L14,0 L2,12 L2,5 Z" fill="'+col+'" stroke="#0f172a" stroke-width="1.5"/>':
+   type==='L'?'<path d="M-10,-12 L-2,-12 L-2,4 L10,4 L10,12 L-10,12 Z" fill="'+col+'" stroke="#0f172a" stroke-width="1.5"/>':
+   '<path d="M-12,-10 L10,-10 L10,-2 L2,-2 L2,12 L-6,12 L-6,-2 L-12,-2 Z" fill="'+col+'" stroke="#0f172a" stroke-width="1.5"/>';
+  return '<g transform="translate('+cx+','+cy+') rotate('+rot+')">'+g+'</g>';
+ };
+ if(cfg.kind==='single'){
+  return '<svg class="raidCueSvg" viewBox="0 0 120 72" role="img" aria-label="도형 회전">'+glyph(cfg.shape||'arrow',60,36,cfg.rot||0,cfg.color||'#38bdf8')+'</svg>';
+ }
+ const items=cfg.items||[],w=Math.max(210,items.length*56),gap=w/items.length;
+ const out=items.map((it,i)=>{const cx=gap*i+gap/2;return '<rect x="'+(cx-22)+'" y="8" width="44" height="44" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>'+glyph(it.shape||'arrow',cx,30,it.rot||0,it.color||'#0ea5e9')+'<text x="'+cx+'" y="70" text-anchor="middle" font-size="13" font-weight="800" fill="#0f172a">'+it.label+'</text>'}).join('');
+ return '<svg class="raidCueSvg" viewBox="0 0 '+w+' 78" role="img" aria-label="도형 방향 비교">'+out+'</svg>';
+}
+// V131 curated unambiguous pools (>=12 entries per new type for skip stability & progression)
+const MATH_WORD_PROBLEMS=[
+ {min:0,tpl:()=>['🍎',3,2,'+','사과가 3개 있었어요. 2개 더 받으면 모두 몇 개일까요?']},
+ {min:0,tpl:()=>['🍓',2,3,'+','딸기 2개와 3개를 합하면 몇 개일까요?']},
+ {min:0,tpl:()=>['🍪',5,2,'-','과자 5개 중 2개를 먹었어요. 몇 개 남았을까요?']},
+ {min:0,tpl:()=>['🎈',4,1,'-','풍선 4개 중 1개가 날아갔어요. 몇 개 남았을까요?']},
+ {min:1,tpl:()=>['🍎',5,4,'+','사과 5개에 4개를 더 놓았어요. 모두 몇 개일까요?']},
+ {min:1,tpl:()=>['🚗',6,3,'+','주차장에 차 6대가 있어요. 3대가 더 오면 몇 대일까요?']},
+ {min:1,tpl:()=>['🍬',9,4,'-','사탕 9개 중 4개를 동생에게 줬어요. 몇 개 남았을까요?']},
+ {min:1,tpl:()=>['🦆',8,3,'-','연못에 오리 8마리 중 3마리가 갔어요. 몇 마리 남았을까요?']},
+ {min:1,tpl:()=>['⭐',7,2,'+','별 스티커 7개에 2개를 더 모았어요. 모두 몇 개일까요?']},
+ {min:1,tpl:()=>['📚',10,5,'-','책 10권 중 5권을 읽었어요. 남은 책은 몇 권일까요?']},
+ {min:1,tpl:()=>['🍌',4,6,'+','바나나 4개와 6개를 바구니에 담았어요. 몇 개일까요?']},
+ {min:1,tpl:()=>['🧁',7,4,'-','컵케이크 7개 중 4개를 먹었어요. 몇 개 남았을까요?']},
+ {min:2,tpl:()=>['🚌',9,6,'+','버스에 9명이 타고 있었어요. 6명이 더 타면 몇 명일까요?']},
+ {min:2,tpl:()=>['🍇',15,7,'-','포도 15알 중 7알을 먹었어요. 몇 알 남았을까요?']},
+ {min:2,tpl:()=>['⚽',8,5,'+','공이 상자에 8개, 밖에 5개 있어요. 모두 몇 개일까요?']},
+ {min:2,tpl:()=>['🐟',14,6,'-','물고기 14마리 중 6마리가 다른 곳으로 갔어요. 몇 마리 남았을까요?']}
+];
+const MATH_DAYS=['월요일','화요일','수요일','목요일','금요일','토요일','일요일'];
+const HANGUL_COMBINE_BASIC=[
+ ['ㄱ','ㅏ','가'],['ㄴ','ㅏ','나'],['ㄷ','ㅏ','다'],['ㄹ','ㅏ','라'],['ㅁ','ㅏ','마'],['ㅂ','ㅏ','바'],['ㅅ','ㅏ','사'],['ㅇ','ㅏ','아'],
+ ['ㅈ','ㅏ','자'],['ㅊ','ㅏ','차'],['ㅋ','ㅏ','카'],['ㅌ','ㅏ','타'],['ㅍ','ㅏ','파'],['ㅎ','ㅏ','하'],
+ ['ㄱ','ㅗ','고'],['ㄴ','ㅗ','노'],['ㄷ','ㅜ','두'],['ㅁ','ㅗ','모'],['ㅂ','ㅓ','버'],['ㅅ','ㅗ','소'],['ㅇ','ㅜ','우'],['ㅈ','ㅜ','주']
+];
+const HANGUL_COMBINE_BATCHIM=[
+ ['ㄱ','ㅏ','ㅁ','감'],['ㄴ','ㅏ','ㅁ','남'],['ㄷ','ㅏ','ㄹ','달'],['ㅁ','ㅜ','ㄹ','물'],['ㅂ','ㅏ','ㅂ','밥'],['ㅅ','ㅏ','ㄴ','산'],
+ ['ㅇ','ㅗ','ㅅ','옷'],['ㅈ','ㅣ','ㅂ','집'],['ㄱ','ㅗ','ㅇ','공'],['ㅂ','ㅕ','ㄹ','별'],['ㅅ','ㅗ','ㄴ','손'],['ㄴ','ㅜ','ㄴ','눈'],
+ ['ㅊ','ㅐ','ㄱ','책'],['ㄲ','ㅗ','ㅊ','꽃']
+];
+const HANGUL_BATCHIM_ITEMS=[
+ ['🍉','수박',1,'ㅂ','ㅏ','ㄱ'],['🌙','달',0,'ㄷ','ㅏ','ㄹ'],['🐻','곰',0,'ㄱ','ㅗ','ㅁ'],['⛰️','산',0,'ㅅ','ㅏ','ㄴ'],
+ ['🌸','꽃',0,'ㄲ','ㅗ','ㅊ'],['🍚','밥',0,'ㅂ','ㅏ','ㅂ'],['⚽','공',0,'ㄱ','ㅗ','ㅇ'],['☕','컵',0,'ㅋ','ㅓ','ㅂ'],
+ ['🏠','집',0,'ㅈ','ㅣ','ㅂ'],['👀','눈',0,'ㄴ','ㅜ','ㄴ'],['✋','손',0,'ㅅ','ㅗ','ㄴ'],['⭐','별',0,'ㅂ','ㅕ','ㄹ'],
+ ['🌊','강',0,'ㄱ','ㅏ','ㅇ'],['👕','옷',0,'ㅇ','ㅗ','ㅅ'],['🚪','문',0,'ㅁ','ㅜ','ㄴ'],['📖','책',0,'ㅊ','ㅐ','ㄱ']
+];
+const HANGUL_SPELLING_ITEMS=[
+ ['사과','사꽈','사과아'],['나무','나므','나무우'],['강아지','강아쥐','강아찌'],['바다','바따','바다아'],['토끼','토기','도끼'],
+ ['연필','연필ㄹ','연피ㄹ'],['우유','우유ㅜ','오유'],['학교','학꾜','학교오'],['친구','진구','칭구'],['버스','버쓰','퍼스'],
+ ['구름','구롬','구름ㅁ'],['자동차','짜동차','자둥차'],['김밥','김빱','기밥'],['수박','수빡','수바ㄱ'],['딸기','달기','따기'],['나비','나삐','라비']
+];
+const HANGUL_OPPOSITE_ITEMS=[
+ ['크다','작다',0],['높다','낮다',0],['길다','짧다',0],['많다','적다',0],['뜨겁다','차갑다',0],['빠르다','느리다',0],
+ ['밝다','어둡다',0],['위','아래',0],['앞','뒤',0],['열다','닫다',0],['켜다','끄다',0],['무겁다','가볍다',0],
+ ['쉽다','어렵다',1],['가깝다','멀다',1],['시작','끝',1],['기쁘다','슬프다',1],['두껍다','얇다',1],['넓다','좁다',1]
+];
+const HANGUL_SENTENCE_ITEMS=[
+ ['🌧️','하늘에서 비가 와요. 무엇을 써요?','우산',['우산','장갑','칫솔','숟가락']],
+ ['🦷','밥을 먹고 이를 닦아요. 무엇을 써요?','칫솔',['칫솔','가위','연필','모자']],
+ ['✏️','공책에 글씨를 써요. 무엇이 필요해요?','연필',['연필','국자','수건','양말']],
+ ['😴','밤이 되어 잠을 자요. 어디에 누워요?','침대',['침대','욕조','냉장고','신호등']],
+ ['🥶','겨울에 손이 시려요. 무엇을 껴요?','장갑',['장갑','부채','수영복','썬글라스']],
+ ['🔥','불이 난 것을 보면 어디에 전화해요?','소방서',['소방서','빵집','꽃집','서점']],
+ ['🐟','물속에서 헤엄치며 사는 동물은?','물고기',['물고기','토끼','참새','기린']],
+ ['🍎','빨갛고 아삭한 과일은 무엇일까요?','사과',['사과','버스','가방','시계']],
+ ['✈️','하늘을 날아 먼 나라로 가는 탈것은?','비행기',['비행기','자전거','유모차','배']],
+ ['🥛','소에서 얻고 마시는 하얀 음식은?','우유',['우유','돌멩이','종이','모래']],
+ ['❄️','하늘에서 하얀 눈이 내려요. 어느 계절일까요?','겨울',['겨울','여름','봄','가을']],
+ ['📚','조용히 책을 빌려 읽는 곳은?','도서관',['도서관','놀이터','수영장','식당']],
+ ['🩺','몸이 많이 아플 때 가는 곳은?','병원',['병원','문구점','공원','우체국']],
+ ['🌿','나무에 꽃이 활짝 피고 따뜻해요. 어느 계절일까요?','봄',['봄','겨울','여름','가을']],
+ ['🍉','시원한 수박을 먹고 바다에 가요. 어느 계절일까요?','여름',['여름','겨울','봄','가을']],
+ ['🍁','단풍잎이 빨갛게 물들고 시원해요. 어느 계절일까요?','가을',['가을','여름','봄','겨울']]
+];
+const ENGLISH_COLORS=[
+ ['🟥','red'],['🟦','blue'],['🟩','green'],['🟨','yellow'],['🟪','purple'],['⬛','black'],
+ ['⬜','white'],['🟧','orange'],['🩷','pink'],['🟫','brown'],['⚪','gray'],['🌟','gold']
+];
+const ENGLISH_PHONICS_ITEMS=[
+ ['🍎','apple','a','첫 소리'],['🐱','cat','c','첫 소리'],['🐶','dog','d','첫 소리'],['🐟','fish','f','첫 소리'],
+ ['☀️','sun','s','첫 소리'],['🎩','hat','h','첫 소리'],['🚌','bus','b','첫 소리'],['🥛','milk','m','첫 소리'],
+ ['✏️','pen','p','첫 소리'],['🐯','tiger','t','첫 소리'],['🦁','lion','l','첫 소리'],['🦊','fox','f','첫 소리'],
+ ['🐻','bear','b','첫 소리'],['🦆','duck','d','첫 소리'],['🍇','grape','g','첫 소리'],['🐼','panda','p','첫 소리'],
+ ['🥚','egg','e','첫 소리'],['🎂','cake','c','첫 소리']
+];
+const ENGLISH_SENTENCE_ITEMS=[
+ ['🐱','I see a ____.','cat',['cat','car','cup','bed']],
+ ['🐶','This is my ____.','dog',['dog','dig','dot','bus']],
+ ['🍎','I like an ____.','apple',['apple','bike','door','fish']],
+ ['🚌','Go to school by ____.','bus',['bus','hat','egg','pen']],
+ ['🐟','The ____ can swim.','fish',['fish','bell','book','shoe']],
+ ['☀️','The ____ is hot.','sun',['sun','rain','sock','milk']],
+ ['📖','Open your ____.','book',['book','cake','duck','bear']],
+ ['🥛','Drink cold ____.','milk',['milk','star','frog','car']],
+ ['🚗','Dad drives a ____.','car',['car','cat','cow','cap']],
+ ['🎂','Happy birthday ____!','cake',['cake','rain','shoe','tree']],
+ ['🐦','The ____ can fly.','bird',['bird','bear','frog','pig']],
+ ['🌧️','It is ____ today.','rain',['rain','milk','bell','door']],
+ ['⭐','Look at the bright ____.','star',['star','sock','cake','dog']],
+ ['🐸','The green ____ jumps.','frog',['frog','fish','duck','lion']],
+ ['🎩','Wear a ____ on your head.','hat',['hat','bag','cup','bed']],
+ ['✏️','Write with a ____.','pen',['pen','pig','pan','bus']]
+];
+const LOGIC_ODD_CATEGORIES=[
+ [['🐶','🐱','🐰'],'🚗','탈것'],[['🍎','🍌','🍇'],'🐶','동물'],[['🚗','🚌','✈️'],'🍓','과일'],
+ [['🥕','🍅','🥒'],'🦁','동물'],[['✏️','📖','🎒'],'🍉','과일'],[['🦁','🐯','🐘'],'🚌','탈것'],
+ [['🍓','🍑','🍊'],'🚂','탈것'],[['👕','👖','🧦'],'🐰','동물'],[['🎹','🎸','🥁'],'🥕','채소'],
+ [['🌳','🌹','🌻'],'✈️','탈것'],[['🥛','🧀','🍞'],'🚲','탈것'],[['🐟','🐳','🐙'],'🐦','하늘'],
+ [['🦅','🐦','🦋'],'🐠','바다'],[['🍎','🍓','🍒'],'🍋','노랑'],[['⚽','🏀','🎾'],'📚','책'],
+ [['🎩','👑','🧢'],'👟','신발']
+];
+const LOGIC_CLASSIFY_SETS=[
+ ['동물',['🐶','🐱','🐰','🦁'],'과일',['🍎','🍌','🍇','🍓'],'탈것',['🚗','🚌','🚂','✈️']],
+ ['과일',['🍎','🍉','🍑','🍊'],'채소',['🥕','🍅','🌽','🥔'],'동물',['🐶','🐘','🦒','🐸']],
+ ['탈것',['🚗','🚌','✈️','🚲'],'문구',['✏️','📏','✂️','🎒'],'악기',['🎹','🎸','🥁','🎺']],
+ ['음식',['🥛','🧀','🍞','🍳'],'자연',['🌳','🌊','☁️','🌈'],'동물',['🐱','🐯','🦊','🐢']]
+];
+const LOGIC_DEDUCE_ITEMS=[
+ {min:0,text:'민호는 지우보다 커요. 누가 더 작을까요?',ans:'지우',opts:['민호','지우','같아요']},
+ {min:0,text:'빨간 상자에는 사과, 노란 상자에는 바나나가 있어요. 바나나는 어느 상자에 있을까요?',ans:'노란 상자',opts:['빨간 상자','노란 상자','파란 상자']},
+ {min:0,text:'강아지는 고양이보다 앞에 서 있어요. 맨 앞에 있는 동물은?',ans:'강아지',opts:['강아지','고양이','토끼']},
+ {min:0,text:'토끼는 당근을, 원숭이는 바나나를 먹어요. 당근을 먹는 동물은?',ans:'토끼',opts:['토끼','원숭이','사자']},
+ {min:0,text:'모자는 위, 신발은 아래 칸에 있어요. 신발은 어느 칸에 있을까요?',ans:'아래 칸',opts:['위 칸','아래 칸','옆 칸']},
+ {min:0,text:'도후는 1등, 민후는 2등이에요. 먼저 들어온 친구는?',ans:'도후',opts:['도후','민후','지민']},
+ {min:0,text:'파란 컵에는 물, 흰 컵에는 우유가 있어요. 우유가 든 컵은?',ans:'흰 컵',opts:['파란 컵','흰 컵','초록 컵']},
+ {min:0,text:'새는 하늘, 물고기는 바다에 살아요. 바다에 사는 동물은?',ans:'물고기',opts:['물고기','새','나비']},
+ {min:1,text:'가방은 책보다 무겁고, 책은 연필보다 무거워요. 가장 가벼운 것은?',ans:'연필',opts:['가방','책','연필']},
+ {min:1,text:'수박은 사과보다 크고, 사과는 딸기보다 커요. 가장 큰 과일은?',ans:'수박',opts:['수박','사과','딸기']},
+ {min:1,text:'민수가 영희보다 빠르고, 철수가 민수보다 빨라요. 가장 빠른 친구는?',ans:'철수',opts:['철수','민수','영희']},
+ {min:1,text:'곰은 사자 뒤, 토끼는 사자 앞에 있어요. 맨 뒤에 있는 동물은?',ans:'곰',opts:['곰','사자','토끼']},
+ {min:1,text:'빨강 → 파랑 → 노랑 순서로 줄 섰어요. 가운데 색깔은?',ans:'파랑',opts:['빨강','파랑','노랑']},
+ {min:1,text:'월요일 다음은 화요일, 화요일 다음은 수요일이에요. 오늘이 화요일이면 내일은?',ans:'수요일',opts:['월요일','화요일','수요일']},
+ {min:1,text:'기린은 코끼리보다 키가 크고, 코끼리는 강아지보다 커요. 키가 두 번째인 동물은?',ans:'코끼리',opts:['기린','코끼리','강아지']},
+ {min:1,text:'사과·딸기·바나나 중 노란색이 아닌데 동그란 과일은?',ans:'사과',opts:['사과','바나나','모두']}
+];
+const LIFE_NATURE_ITEMS=[
+ ['🐳','바다에 사는 동물은?','고래',['고래','토끼','참새','기린']],
+ ['🦅','하늘을 나는 동물은?','독수리',['독수리','거북이','상어','사자']],
+ ['🦁','육지에서 뛰며 사는 동물은?','사자',['사자','문어','고등어','불가사리']],
+ ['🍎','사과는 어디에서 열릴까요?','나무',['나무','바다','하늘','강']],
+ ['🌻','해를 따라 피는 노란 꽃은?','해바라기',['해바라기','선인장','버섯','미역']],
+ ['🐟','물속에서 숨 쉴 때 쓰는 것은?','아가미',['아가미','날개','부리','코끼리 코']],
+ ['🐸','물과 땅에서 모두 살 수 있는 동물은?','개구리',['개구리','참새','고래','나비']],
+ ['🥔','땅속에서 자라는 채소는?','감자',['감자','사과','포도','복숭아']],
+ ['🦋','애벌레가 자라서 변신하는 곤충은?','나비',['나비','강아지','오리','붕어']],
+ ['🐝','꽃에서 꿀을 모으는 곤충은?','꿀벌',['꿀벌','거북이','토끼','펭귄']],
+ ['🐧','날개가 있지만 헤엄을 잘 치는 새는?','펭귄',['펭귄','독수리','제비','비둘기']],
+ ['🌳','나무가 튼튼히 서 있게 잡아주는 부분은?','뿌리',['뿌리','열매','꽃잎','씨앗']],
+ ['🐰','당근을 좋아하고 귀가 긴 동물은?','토끼',['토끼','상어','독수리','악어']],
+ ['🦒','목이 가장 긴 육지 동물은?','기린',['기린','햄스터','문어','거미']]
+];
+const LIFE_SEASON_ITEMS=[
+ ['🌸','꽃이 피고 따뜻한 계절은?','봄',['봄','여름','가을','겨울']],
+ ['🍉','덥고 시원한 수박을 먹는 계절은?','여름',['여름','봄','가을','겨울']],
+ ['🍁','나뭇잎이 빨갛게 단풍 드는 계절은?','가을',['가을','여름','겨울','봄']],
+ ['⛄','눈사람을 만들고 두꺼운 옷을 입는 계절은?','겨울',['겨울','여름','봄','가을']],
+ ['☂️','하늘에서 비가 올 때 챙기는 것은?','우산',['우산','선글라스','장갑','부채']],
+ ['🧣','겨울에 목을 따뜻하게 감싸는 것은?','목도리',['목도리','반바지','민소매','샌들']],
+ ['🌻','해가 뜨겁고 매미가 우는 계절은?','여름',['여름','겨울','봄','가을']],
+ ['🧤','눈싸움할 때 손이 시리지 않게 끼는 것은?','장갑',['장갑','모자','양말','앞치마']],
+ ['🌾','곡식을 수확하고 밤이 시원한 계절은?','가을',['가을','여름','겨울','봄']],
+ ['🦋','개나리와 벚꽃이 피는 계절은?','봄',['봄','겨울','여름','가을']],
+ ['🏖️','수영복을 입고 물놀이 가기 좋은 계절은?','여름',['여름','겨울','봄','가을']],
+ ['🧥','찬바람이 불면 무엇을 더 입을까요?','외투',['외투','수영복','반팔','슬리퍼']],
+ ['☀️','햇빛이 매우 강할 때 눈을 보호하는 것은?','선글라스',['선글라스','목도리','우비','털모자']],
+ ['🌈','비가 그치고 해가 뜨면 하늘에 보이는 것은?','무지개',['무지개','눈송이','번개','우박']]
+];
+const LIFE_COMMONSENSE_ITEMS=[
+ ['🧼','밖에 다녀오면 먼저 무엇을 씻어요?','손',['손','장난감','가방','신발']],
+ ['🦷','밥을 먹은 뒤 꼭 해야 할 일은?','양치질',['양치질','늦잠','tv보기','장난']],
+ ['🤝','친구를 만났을 때 반갑게 하는 말은?','안녕하세요',['안녕하세요','그만해','몰라','비켜']],
+ ['🙏','도움을 받았을 때 하는 말은?','고맙습니다',['고맙습니다','싫어요','미안해','안돼']],
+ ['🧹','놀고 난 장난감은 어떻게 해요?','정리해요',['정리해요','던져요','밟아요','숨겨요']],
+ ['🥗','건강하게 자라려면 어떻게 먹어요?','골고루',['골고루','과자만','빠르게만','안 먹기']],
+ ['😴','밤에는 일찍 자고 아침에 일찍 무엇을 해요?','일어나요',['일어나요','소리쳐요','뛰어다녀요','늦잠자요']],
+ ['🥤','플라스틱 병은 어디에 버려요?','분리수거함',['분리수거함','길바닥','책상 밑','주머니']],
+ ['🤧','기침할 때는 어디로 가려요?','팔꿈치',['팔꿈치','아무 데나','친구 얼굴','음식 위']],
+ ['🙇','실수로 친구를 밀었을 때 하는 말은?','미안해',['미안해','잘했어','안녕','배고파']],
+ ['📚','공공장소(도서관)에서는 어떻게 해요?','조용히',['조용히','소리 지르기','달리기','춤추기']],
+ ['🥛','목이 마를 때 가장 좋은 음료는?','물',['물','탄산만','소금물','간장']],
+ ['✂️','가위를 친구에게 건넬 때는 어떻게 해요?','손잡이 쪽으로',['손잡이 쪽으로','날 쪽으로','던지기','휘두르기']],
+ ['🛁','몸에서 땀이 나면 무엇을 해요?','샤워',['샤워','모래놀이','더 뛰기','과자 먹기']]
+];
+const LIFE_TRAFFIC_ITEMS=[
+ ['red','빨간 불일 때 보행자는 어떻게 해요?','멈춰요',['멈춰요','뛰어요','건너요','자요']],
+ ['green','초록 불이 켜지면 어떻게 건너요?','손 들고 건너요',['손 들고 건너요','눈 감고 뛰어요','누워요','장난쳐요']],
+ ['yellow','노란 불이 켜지면 어떻게 해요?','기다려요',['기다려요','빨리 뛰어요','뒤로 가요','놀아요']],
+ ['🚗','자동차를 탈 때 꼭 매야 하는 것은?','안전벨트',['안전벨트','목도리','리본','가방']],
+ ['🚲','자전거를 탈 때 머리를 지키는 것은?','헬멧',['헬멧','선글라스','우산','귀마개']],
+ ['🚶','도로를 건널 때는 어디로 건너요?','횡단보도',['횡단보도','차 사이','도로 한가운데','골목 끝']],
+ ['👀','길을 건너기 전 꼭 살필 곳은?','왼쪽·오른쪽',['왼쪽·오른쪽','하늘만','신발만','뒤만']],
+ ['⚽','공이 차도로 굴러가면 어떻게 해요?','어른께 도움 요청',['어른께 도움 요청','바로 뛰어들기','친구를 밀기','눈 감고 잡기']],
+ ['🚌','버스에서 내릴 때는 어떻게 해요?','멈춘 뒤 차례로',['멈춘 뒤 차례로','달릴 때 뛰어내리기','밀치며 내리기','창문으로']],
+ ['🚸','골목길 모퉁이에서는 어떻게 걸어요?','잠깐 멈추고 살피기',['잠깐 멈추고 살피기','전력 질주','뒤로 걷기','폰 보며 걷기']],
+ ['🚦','어두운 밤에 길을 걸을 때 좋은 옷 색은?','밝은 색',['밝은 색','어두운 검정만','보이지 않는 색','모두 같음']],
+ ['✋','신호가 바뀔 때까지 어디서 기다려요?','인도 안쪽',['인도 안쪽','차도 위','줄 사이','연석 바깥']]
+];
+const LIFE_TOOL_ITEMS=[
+ ['✂️','종이를 오릴 때 쓰는 물건은?','가위',['가위','칫솔','숟가락','베개']],
+ ['🦷','이를 닦을 때 쓰는 물건은?','칫솔',['칫솔','연필','가위','지우개']],
+ ['🌧️','비 맞지 않게 쓰는 물건은?','우산',['우산','젓가락','안경','컵']],
+ ['✏️','글씨나 그림을 그릴 때 쓰는 물건은?','연필',['연필','비누','빗','망치']],
+ ['🧹','바닥 먼지를 쓸 때 쓰는 물건은?','빗자루',['빗자루','숟가락','모자','책']],
+ ['🥄','국을 떠먹을 때 쓰는 물건은?','숟가락',['숟가락','연필','지우개','가위']],
+ ['🧼','손을 깨끗이 씻을 때 쓰는 것은?','비누',['비누','크레파스','종이','풀']],
+ ['🧽','틀린 연필 글씨를 지울 때 쓰는 것은?','지우개',['지우개','칫솔','포크','장갑']],
+ ['⌚','지금 몇 시인지 알려주는 물건은?','시계',['시계','베개','우산','빗']],
+ ['🥤','물을 담아 마시는 물건은?','컵',['컵','신발','가위','책상']],
+ ['🔑','잠긴 문을 열 때 쓰는 물건은?','열쇠',['열쇠','수건','모자','숟가락']],
+ ['🧴','머리카락을 빗을 때 쓰는 물건은?','빗',['빗','가위','젓가락','컵']],
+ ['🔦','어두운 곳을 밝힐 때 쓰는 물건은?','손전등',['손전등','지우개','접시','수건']],
+ ['📏','길이를 곧게 잴 때 쓰는 물건은?','자',['자','비누','컵','양말']]
+];
+const LIFE_ROUTINE_ITEMS=[
+ ['🌅','아침에 일어나 → □ → 아침밥 먹기','세수하기',['세수하기','잠옷 입기','불 끄고 자기','밤 인사하기']],
+ ['🍚','손 씻기 → □ → 양치하기','밥 먹기',['밥 먹기','다시 눕기','신발 벗기','잠들기']],
+ ['🌙','저녁 먹기 → 목욕·양치 → □','잠자기',['잠자기','등원하기','점심 먹기','아침 체조']],
+ ['🌱','씨앗 심기 → □ → 꽃 피기','싹 트기',['싹 트기','열매 따기','낙엽 떨어지기','겨울 잠']],
+ ['🐛','알 → 애벌레 → 번데기 → □','나비',['나비','강아지','병아리','개구리']],
+ ['🍳','달걀 꺼내기 → □ → 맛있게 먹기','익히기',['익히기','껍질 버리고 안 굽기','책 읽기','잠자기']],
+ ['🏫','등원 준비 → 신발 신기 → □','차 타고 가기',['차 타고 가기','이불 덮고 자기','저녁 먹기','목욕하기']],
+ ['🎨','스케치북 펴기 → 그림 그리기 → □','정리하기',['정리하기','종이 찢기','물감 쏟기','도망가기']],
+ ['🧼','비누 칠하기 → 거품 문지르기 → □','물로 헹구기',['물로 헹구기','흙 만지기','그대로 먹기','침대에 눕기']],
+ ['📖','책 고르기 → 책 읽기 → □','제자리에 꽂기',['제자리에 꽂기','바닥에 던지기','찢어 놓기','감추기']],
+ ['🦷','칫솔에 치약 짜기 → □ → 물로 헹구기','이 닦기',['이 닦기','과자 먹기','잠자기','신발 신기']],
+ ['🌧️','비 구름 모임 → 비가 내림 → □','무지개·맑음',['무지개·맑음','달걀 낳기','씨앗 먹기','눈사람 녹기']]
+];
 function traceTarget(q){
  if(!q)return null;
  if(q.task?.expected)return [q.task.expected];
  if(q.jamoPool==='initial'&&typeof q.answer==='string'&&q.answer.length===1)return [q.answer];
- if(q.typeKey==='math:clock'&&q.clockHour)return [...String(q.clockHour)];
+ if(q.typeKey==='math:clock'&&q.clockHour&&!q.clockMinute)return [...String(q.clockHour)];
  if(q.subject==='math'&&/^\d{1,2}$/.test(String(q.answer||'')))return [...String(q.answer)];
  if(q.subject==='english'&&/^[A-Z]$/.test(String(q.answer||'')))return [q.answer];
  if(q.typeKey==='english:link'&&q.word)return [q.word[0].toUpperCase()];
  return null;
 }
 function displaySyllables(input,sizes){let offset=0;return sizes.map(n=>{const part=input.slice(offset,offset+n);offset+=n;return composeJamo(part)})}
-function choiceQuestion(type,title,visual,answer,options,extra={}){return {typeKey:type,title,visual,answer:String(answer),keys:shuffled(options.map(String)),choiceOnly:true,prompt:title.endsWith('찾아요')||title.endsWith('일까요?')?title:title+'. 알맞은 답을 골라요.',...extra}}
-function extraQuestion(type,role,easy,avoidWords){
- const young=role==='minhu';
- const q=(title,visual,answer,keys,extra)=>choiceQuestion(type,title,visual,answer,keys,extra);
- if(type==='math:picture'){const a=range(1,5),b=range(1,5),sub=a>=b&&random(2)===0,ans=sub?a-b:a+b;return {typeKey:type,title:sub?'그림 빼기':'그림 더하기',visual:'●'.repeat(a)+(sub?' − ':' + ')+'●'.repeat(b)+' = □',answer:String(ans),keys:NKEY,example:'예: ●● + ● = 3',prompt:sub?'그림을 빼면 몇 개가 남나요?':'두 그림을 합하면 모두 몇 개인가요?'}}
- if(type==='math:clock'){const n=range(1,12);return q('시계 읽기','몇 시일까요?',n+'시',smallKeys(n+'시',Array.from({length:12},(_,i)=>(i+1)+'시'),4),{clockHour:n,clockMode:'choice',example:'긴 바늘 12 고정 · 짧은 바늘 숫자를 읽어요',prompt:'시계가 몇 시인지 골라요.'})}
- if(type==='hangul:same'){const c=pick([...new Set(KOREAN_WORDS.join(''))]);return q('같은 글자를 찾아요',c,c,smallKeys(c,[...new Set(KOREAN_WORDS.join(''))],4),{example:'위에 보이는 글자와 똑같은 글자!'})}
- if(type==='hangul:opposite'){const [a,b]=pick([['크다','작다'],['높다','낮다'],['길다','짧다'],['많다','적다'],['뜨겁다','차갑다'],['빠르다','느리다'],['밝다','어둡다']]);return q('반대말을 찾아요',a+' ↔ □',b,smallKeys(b,['크다','작다','높다','낮다','길다','짧다','많다','적다','뜨겁다','차갑다','빠르다','느리다','밝다','어둡다'].filter(x=>x!==a),4),{example:'예: 위 ↔ 아래'})}
- if(type==='hangul:spelling'){const [a,b]=pick([['사과','사꽈'],['나무','나므'],['강아지','강아쥐'],['바다','바따'],['토끼','토기'],['연필','연필ㄹ'],['우유','우유ㅜ']]);return q('바른 글자를 찾아요','두 글자 중 맞는 것을 골라요',a,[a,b],{example:'맞는 한글을 눌러요'})}
- if(type==='english:case'){const wantUpper=random(2)===0,c=pick(EKEY),ch=wantUpper?c.toUpperCase():c,ex=c==='a'?'B':'A';return q('대문자·소문자 구별',ch,wantUpper?'대문자':'소문자',['대문자','소문자'],{caseCue:ch,example:ex+'=대문자 · '+ex.toLowerCase()+'=소문자',prompt:'보이는 글자가 대문자인지 소문자인지 골라요.'})}
- if(type==='english:recognize'){const c=pick(EKEY),upper=young?true:random(2)===0,pool=upper?EKEY.map(x=>x.toUpperCase()):EKEY,ans=upper?c.toUpperCase():c;return q('같은 알파벳을 찾아요',ans,ans,smallKeys(ans,pool,4),{caseSensitive:true,example:'똑같은 알파벳을 눌러요'})}
- if(type==='english:wordChoice'){const avail=WORD_CHOICE_SETS.filter(x=>!avoidWords.includes(x[1])),item=pick(avail.length?avail:WORD_CHOICE_SETS);return q('그림 보고 영어 단어 고르기',item[3],item[1],[item[1],...item[2]],{emoji:item[0],word:item[1],listen:item[1],lang:'en-US',example:'그림과 비슷한 글자 중 맞는 단어!',prompt:'그림에 알맞은 영어 단어를 골라요.'})}
- if(type==='english:easyWord'){const avail=EASY_ENGLISH_WORDS.filter(x=>!avoidWords.includes(x[1])),item=pick(avail.length?avail:EASY_ENGLISH_WORDS),w=item[1];return {typeKey:type,title:'쉬운 영어 단어 쓰기',emoji:item[0],word:w,visual:item[2],answer:w,fullWord:true,keys:EKEY,keyboard:'en',listen:w,lang:'en-US',example:'□'.repeat(w.length).split('').join(' ')+' · 뜻 보고 전체 입력',prompt:'그림과 뜻을 보고 영어 단어를 모두 입력해요.'}}
- if(type==='hangul:easyWord'){const avail=EASY_HANGUL_WORDS.filter(x=>!avoidWords.includes(x[1])),item=pick(avail.length?avail:EASY_HANGUL_WORDS),w=item[1];return {typeKey:type,title:'쉬운 한글 단어 쓰기',emoji:item[0],word:w,visual:item[2],answer:jamo(w),sizes:[...w].map(ch=>jamo(ch).length),keys:JKEY,groups:[{name:'자음',keys:CATCH_JAMO_INITIAL},{name:'모음',keys:CATCH_JAMO_VOWEL},{name:'받침',keys:CATCH_JAMO_FINAL.filter(Boolean)}],listen:item[2]+'. '+w+'.',example:'그림을 보고 글자를 끝까지 입력해요',prompt:'그림을 보고 쉬운 한글 단어를 완성해요.'}}
- if(type==='english:link'){const avail=ENGLISH_PICTURES.filter(x=>!avoidWords.includes(x[1])),item=pick(avail.length?avail:ENGLISH_PICTURES);return q('그림에 맞는 영어 단어',item[0],item[1],smallKeys(item[1],ENGLISH_PICTURES.map(x=>x[1]),3),{word:item[1],link:{emoji:item[0],word:item[1]},example:'1단계 단어 → 2단계 첫 글자 (+25%!)',prompt:'그림에 알맞은 영어 단어를 골라요.'})}
- if(type==='english:order'){const [emoji,w]=pick(ENGLISH_PICTURES.filter(x=>x[1].length<=5)),j=range(0,w.length-2),a=[...w];[a[j],a[j+1]]=[a[j+1],a[j]];return q('올바른 글자 순서',emoji+' '+shuffled([...w]).join(' '),w,smallKeys(w,[a.join(''),[...w].reverse().join(''),...ENGLISH_WORDS.filter(x=>x.length===w.length)],4),{example:'섞인 글자를 바른 순서로!'})}
- if(type==='english:color'){const colors=[['🟥','red'],['🟦','blue'],['🟩','green'],['🟨','yellow'],['🟪','purple'],['⬛','black'],['⬜','white']],[icon,w]=pick(colors);return q('무슨 색일까요?',icon,w,smallKeys(w,colors.map(x=>x[1]),3),{example:'보이는 색의 영어 이름을 골라요'})}
- const shapes=['🔴','🟡','🔵','🟩','🔺','⭐','🔷','🟣'],[a,b,c]=shuffled(shapes);
- if(type==='logic:pattern'){const pattern=young||easy?[a,b]:[a,b,c],offset=range(0,pattern.length-1),seq=Array.from({length:5},(_,i)=>pattern[(i+offset)%pattern.length]),ans=seq.pop();return q('다음 그림을 찾아요',seq.join(' ')+' □',ans,smallKeys(ans,shapes,4),{example:'예: 🔴 🟦 🔴 🟦 □'})}
- if(type==='logic:odd'){return q('다른 그림을 찾아요',shuffled([a,a,a,b]).join(' '),b,[a,b,c],{example:'혼자만 다른 그림을 눌러요'})}
- if(type==='logic:memory'){const sequence=shuffled(shapes).slice(0,easy?2:3),ans=sequence.join(' ');return q('그림 순서 기억하기',ans,ans,[ans,sequence.slice().reverse().join(' '),[...sequence.slice(1),sequence[0]].join(' ')].filter((x,i,arr)=>arr.indexOf(x)===i),{memory:true,example:'순서를 기억한 뒤 골라요',prompt:'그림 순서를 잘 보고 기억해요.'})}
- if(type==='logic:size'){const options=['작은 원','큰 원'];return q('더 '+(random(2)?'큰':'작은')+' 원을 찾아요','●　⬤',options[0],options,{sizeChoice:true,example:'두 원의 크기를 비교해요'})}
- if(type==='logic:match')return q('같은 그림을 찾아요',a,a,smallKeys(a,shapes,4),{example:'위 그림과 똑같은 그림!'})
- return null
+function choiceQuestion(type,title,visual,answer,options,extra={}){
+ const ans=String(answer),uniq=[...new Set(options.map(String))];
+ if(!uniq.includes(ans))uniq.unshift(ans);
+ return {typeKey:type,title,visual,answer:ans,keys:shuffled(uniq),choiceOnly:true,prompt:title.endsWith('찾아요')||title.endsWith('일까요?')||title.endsWith('까요?')?title:title+'. 알맞은 답을 골라요.',...extra};
 }
-function question(role,config,avoidWords=[],forcedType=null){const young=role==='minhu',easy=Number(config.level||1)===1,type=STUDY_TYPE_KEYS.has(forcedType)?forcedType:pick(enabledQuestionTypes(role,config)),subject=STUDY_TYPES[type][0];
- if(type){const extra=extraQuestion(type,role,easy,avoidWords);if(extra){if(extra.sizeChoice)extra.answer=extra.title.includes('큰')?'큰 원':'작은 원';return extra}}
- if(subject==='math'){
-  const mType=type||(easy?pick(['math:count','math:compare','math:seq','math:mul']):pick(['math:calc','math:blank','math:compare','math:seq','math:mul']));
-  if(mType==='math:count'){const n=range(1,10);return {typeKey:'math:count',title:'개수 세기',visual:Array(n).fill('●').join(' '),answer:String(n),keys:NKEY,example:'동그라미를 하나씩 세어 봐요',prompt:'동그라미가 몇 개인지 세어 보세요.'}}
-  if(mType==='math:compare'){const hi=young?8:easy?10:20,a=range(1,hi);let b=range(1,hi);while(b===a)b=range(1,hi);const bigger=random(2)===0,ans=String(bigger?Math.max(a,b):Math.min(a,b));return {typeKey:'math:compare',title:bigger?'더 큰 수 찾기':'더 작은 수 찾기',visual:a+'  🆚  '+b,answer:ans,keys:shuffled([String(a),String(b)]),example:bigger?'더 많은 수를 골라요':'더 적은 수를 골라요',prompt:bigger?'두 수 중에서 더 큰 수를 골라요.':'두 수 중에서 더 작은 수를 골라요.'}}
-  if(mType==='math:seq'){const step=young?1:easy?pick([1,2]):pick([2,3,4,5,-2,-3]),maxV=young?8:easy?10:30,minStart=step>0?1:1-step*3,maxStart=step>0?maxV-step*3:maxV,start=range(minStart,Math.max(minStart,maxStart)),seq=[0,1,2,3].map(i=>start+i*step),slot=young?3:pick([2,3]),ans=seq[slot],shown=seq.map((v,i)=>i===slot?'□':String(v)).join(' → ');return {typeKey:'math:seq',title:'규칙 찾기',visual:shown,answer:String(ans),keys:NKEY,example:'예: 1 → 2 → 3 → □',prompt:'숫자 규칙을 보고 빈칸에 알맞은 수를 찾아요.'}}
-  if(mType==='math:mul'){if(easy){const a=range(2,4),b=range(2,a===2?5:a===3?4:3);return {typeKey:'math:mul',title:'묶어 세기',visual:Array(b).fill('●'.repeat(a)).join('  '),answer:String(a*b),keys:NKEY,example:a+'개씩 '+b+'묶음 = 모두 몇 개?',prompt:a+'개씩 '+b+'묶음이에요. 모두 몇 개인지 찾아요.'}}const a=range(2,9),b=range(2,9);return {typeKey:'math:mul',title:'곱셈하기',visual:a+' × '+b+' = □',answer:String(a*b),keys:NKEY,example:'예: 2 × 3 = 6',prompt:'곱셈을 계산해서 알맞은 수를 찾아요.'}}
-  const max=young?10:20,a=range(1,max-2),b=range(1,max-a),form=mType==='math:blank'?2:random(2);
-  return {typeKey:form===2?'math:blank':'math:calc',title:form===2?'빈칸 채우기':'계산하기',visual:form===0?(a+b)+' − '+b+' = □':form===1?a+' + '+b+' = □':(a+b)+' = '+a+' + □',answer:String(form===0?a:form===1?a+b:b),keys:NKEY,example:'예: 2 + 1 = □',prompt:'빈칸에 알맞은 숫자를 찾아 보세요.'}
+function stageBand(stage){const a=stageAge(stage),s=stageStep(stage);return {stage,age:a,step:s,idx:stageIndex(stage),easy:a<=4,young:a<=3,mid:a===5,elem:a>=6}}
+function generateQuestionForType(type,stage,role='dohu',avoidWords=[]){
+ const spec=QUESTION_CATALOG[type];if(!spec)return null;
+ const st=clampStage(isValidStage(stage)?stage:recommendedAgeStage(role),spec.minStage,spec.maxStage);
+ const b=stageBand(st),subject=spec.subject;
+ const q=(title,visual,answer,keys,extra={})=>choiceQuestion(type,title,visual,answer,keys,{stage:st,...extra});
+ // --- MATH ---
+ if(type==='math:count'){
+  if(b.age>=6){const g=range(2,3),sz=range(3,b.step>=2?5:4),n=g*sz;return {typeKey:type,stage:st,title:'묶음 개수 세기',visual:Array(g).fill('●'.repeat(sz)).join('   '),answer:String(n),keys:NKEY,example:sz+'개씩 '+g+'묶음 = 모두 몇 개?',prompt:'묶음을 보고 모두 몇 개인지 세어 보세요.'}}
+  const max=b.age<=3?(b.step===1?5:6):b.age===4?8:12,n=range(b.age<=3?1:2,max);
+  const vis=b.age>=5&&n>5?('●'.repeat(5)+'  '+'●'.repeat(n-5)):Array(n).fill('●').join(' ');
+  return {typeKey:type,stage:st,title:'개수 세기',visual:vis,answer:String(n),keys:NKEY,example:'동그라미를 하나씩 세어 봐요',prompt:'동그라미가 몇 개인지 세어 보세요.'}
  }
- if(subject==='english'){
-  const eType=type||((young||easy)?pick(['english:match','english:next','english:picture']):pick(['english:word','english:picture','english:next']));
-  if(eType==='english:next'&&young){const i=range(1,24),prev=EKEY[i-1].toUpperCase(),c=EKEY[i].toUpperCase(),answer=EKEY[i+1].toUpperCase();return choiceQuestion(eType,'다음 알파벳을 찾아요',prev+' → '+c+' → □',answer,smallKeys(answer,EKEY.map(x=>x.toUpperCase()),4),{caseSensitive:true,example:'예: A → B → □',prompt:'다음 알파벳을 찾아요.'})}
-  if(eType==='english:match'||eType==='english:next'){const i=range(1,24),prev=EKEY[i-1],c=EKEY[i],same=eType==='english:match',answer=same?c:EKEY[i+1];return {typeKey:eType,title:same?'같은 글자':'다음 글자',visual:same?(c.toUpperCase()+' → □'):(prev.toUpperCase()+' → '+c.toUpperCase()+' → □'),answer,keys:smallKeys(answer,EKEY),example:same?'대문자와 같은 소문자!':'예: A → B → □',prompt:same?'대문자와 같은 소문자를 찾아요.':'다음 알파벳을 찾아요.'}}
-  if(eType==='english:picture'){const avail=ENGLISH_PICTURES.filter(x=>!avoidWords.includes(x[1])),item=pick(avail.length?avail:ENGLISH_PICTURES),rest=[...item[1].slice(1).toUpperCase()].join(' ');return {typeKey:'english:picture',title:'첫 알파벳',emoji:item[0],word:item[1],visual:'□ '+rest,answer:item[1][0],keys:(young||easy)?smallKeys(item[1][0],EKEY):EKEY,listen:item[1],lang:'en-US',example:'그림의 맨 앞 알파벳 □ 채우기',prompt:'그림의 영어 단어에서 첫 번째 알파벳을 찾아요.'}}
-  const pictured=ENGLISH_PICTURES.filter(x=>!avoidWords.includes(x[1])),item=pick(pictured.length?pictured:ENGLISH_PICTURES),w=item[1],i=range(0,w.length-1);
-  return {typeKey:'english:word',title:'단어 완성',emoji:item[0],word:w,visual:item[2]+' · '+[...w].map((ch,idx)=>idx===i?'□':ch.toUpperCase()).join(' '),answer:w[i],keys:EKEY,listen:w,lang:'en-US',example:'□ 자리에 들어갈 알파벳!'}
+ if(type==='math:compare'){
+  if(b.age>=8){const pool=shuffled(Array.from({length:30},(_,i)=>i+10)).slice(0,3),sorted=[...pool].sort((x,y)=>x-y),mode=pick([0,1,2]),ans=String(sorted[mode]),lbl=mode===0?'가장 작은 수':mode===1?'가운데 수':'가장 큰 수';return q(lbl+' 찾기',pool.join('   '),ans,pool,{example:'세 수의 크기를 차례로 비교해요',prompt:'세 수 중에서 '+lbl+'를 골라요.'})}
+  const hi=b.age<=3?6:b.age===4?10:b.age===5?20:b.age===6?50:99,lo=b.age>=7?11:1,a=range(lo,hi);let c=range(lo,hi);while(c===a)c=range(lo,hi);
+  const bigger=random(2)===0,ans=String(bigger?Math.max(a,c):Math.min(a,c));
+  return {typeKey:type,stage:st,title:bigger?'더 큰 수 찾기':'더 작은 수 찾기',visual:a+'  🆚  '+c,answer:ans,keys:shuffled([String(a),String(c)]),example:bigger?'더 많은 수를 골라요':'더 적은 수를 골라요',prompt:bigger?'두 수 중에서 더 큰 수를 골라요.':'두 수 중에서 더 작은 수를 골라요.'}
  }
- const hType=type||((young||easy)?pick(['hangul:jamo','hangul:emoji','hangul:initial']):pick(['hangul:word','hangul:emoji','hangul:initial']));
- if(hType==='hangul:emoji'){
-  const avail=HANGUL_PICTURES.filter(x=>!avoidWords.includes(x[1])),item=pick(avail.length?avail:HANGUL_PICTURES),w=item[1];
-  if(young||easy){const task=catchJamoTask(w[0],0),missing=task.parts.find(p=>p.missing),jpool=missing.area==='vowel'?CATCH_JAMO_VOWEL:missing.area==='tail'?CATCH_JAMO_FINAL.filter(Boolean):CATCH_JAMO_INITIAL;return {typeKey:'hangul:emoji',title:'그림 보고 빈칸',emoji:item[0],visual:w,word:w,target:0,task,answer:task.expected,keys:smallKeys(task.expected,jpool),example:'강조된 □ 자리에 맞는 자음·모음!',listen:w+'. 그림을 보고 빈칸에 맞는 글자를 골라요.'}}
-  return {typeKey:'hangul:emoji',title:'그림 보고 쓰기',emoji:item[0],word:w,visual:item[2],answer:jamo(w),sizes:[...w].map(ch=>jamo(ch).length),noHand:w.length>2||!EASY_HANGUL_SET.has(w),keys:JKEY,groups:[{name:'자음',keys:CATCH_JAMO_INITIAL},{name:'모음',keys:CATCH_JAMO_VOWEL},{name:'받침',keys:CATCH_JAMO_FINAL.filter(Boolean)}],example:'그림을 보고 단어를 입력해요',listen:item[2]+'. '+w+'.'}
+ if(type==='math:order'){
+  if(b.age>=6){const base=shuffled(Array.from({length:b.age>=7?50:20},(_,i)=>i+1)).slice(0,b.age>=8?4:3),asc=random(2)===0,ansArr=[...base].sort((x,y)=>asc?x-y:y-x),ans=ansArr.join('→'),alts=[ansArr.slice().reverse().join('→'),[base[0],...base.slice(1).reverse()].join('→'),[...base].join('→')].filter(x=>x!==ans);while(alts.length<2){const s=shuffled(base).join('→');if(s!==ans&&!alts.includes(s))alts.push(s)}return q((asc?'작은':'큰')+' 수부터 순서대로',base.join(' , '),ans,[ans,...alts.slice(0,2)],{example:(asc?'1→2→3':'3→2→1')+' 순서로 골라요'})}
+  if(b.age<=4){const start=range(1,b.age===3?7:10);return {typeKey:type,stage:st,title:'바로 다음 수',visual:start+' → □',answer:String(start+1),keys:NKEY,example:'예: 2 → 3',prompt:'바로 다음에 오는 숫자를 찾아요.'}}
+  const mode=random(2),start=range(2,b.step>=2?18:11);
+  return mode===0?{typeKey:type,stage:st,title:'사이 수 찾기',visual:(start-1)+' → □ → '+(start+1),answer:String(start),keys:NKEY,example:'예: 4 → 5 → 6',prompt:'두 수 사이의 숫자를 찾아요.'}:{typeKey:type,stage:st,title:'바로 앞 수',visual:'□ → '+start,answer:String(start-1),keys:NKEY,example:'예: □ → 5 (답 4)',prompt:'바로 앞에 오는 숫자를 찾아요.'}
  }
- if(hType==='hangul:initial'){
-  const avail=HANGUL_PICTURES.filter(x=>!avoidWords.includes(x[1])),item=pick(avail.length?avail:HANGUL_PICTURES),w=item[1];
-  if(young||easy){const task=catchJamoTask(w[0],0);return {typeKey:'hangul:initial',title:'첫 자음 찾기',emoji:item[0],word:w,target:0,task,visual:'',answer:task.expected,jamoPool:'initial',keys:smallKeys(task.expected,CATCH_JAMO_INITIAL),example:'첫 글자의 □ 자음 자리를 채워요',listen:w+'. 첫 번째 자음을 골라요. '+w+'.'}}
-  return {typeKey:'hangul:initial',title:'초성 퀴즈',emoji:item[0],word:w,visual:item[2]+' · '+[...w].map(leadConsonant).join(' '),answer:jamo(w),sizes:[...w].map(ch=>jamo(ch).length),noHand:w.length>2||!EASY_HANGUL_SET.has(w),keys:JKEY,groups:[{name:'자음',keys:CATCH_JAMO_INITIAL},{name:'모음',keys:CATCH_JAMO_VOWEL},{name:'받침',keys:CATCH_JAMO_FINAL.filter(Boolean)}],example:'초성 힌트를 보고 단어를 맞춰요',listen:item[2]+'. 초성 힌트를 보고 단어를 맞혀요.'}
+ if(type==='math:picture'){
+  const maxSum=b.age<=3?5:b.age===4?8:b.age===5?12:18,a=range(1,Math.max(2,maxSum-1)),bVal=range(1,Math.max(1,maxSum-a));
+  const sub=b.age>=4&&a>=bVal&&random(2)===0,ans=sub?a-bVal:a+bVal;
+  return {typeKey:type,stage:st,title:sub?'그림 빼기':'그림 더하기',visual:'●'.repeat(a)+(sub?' − ':' + ')+'●'.repeat(bVal)+' = □',answer:String(ans),keys:NKEY,example:'예: ●● + ● = 3',prompt:sub?'그림을 빼면 몇 개가 남나요?':'두 그림을 합하면 모두 몇 개인가요?'}
  }
- const pictured=HANGUL_PICTURES.filter(x=>!avoidWords.includes(x[1])),pic=young?pick(pictured.length?pictured:HANGUL_PICTURES):null,pool=KOREAN_WORDS.filter(x=>!avoidWords.includes(x)),w=pic?pic[1]:pick(pool.length?pool:KOREAN_WORDS);
- if(hType==='hangul:jamo'){const target=random(w.length),ch=w[target],task=catchJamoTask(ch,random(3)),missing=task.parts.find(p=>p.missing),jpool=missing.area==='vowel'?CATCH_JAMO_VOWEL:missing.area==='tail'?CATCH_JAMO_FINAL.filter(Boolean):CATCH_JAMO_INITIAL;return {typeKey:'hangul:jamo',title:'빈칸 채우기',emoji:pic?.[0],visual:w,word:w,target,task,answer:task.expected,keys:smallKeys(task.expected,jpool),example:'강조된 □ 자리에 맞는 자음·모음!',listen:w+'. 빈칸에 맞는 글자를 골라요. '+w+'.'}}
- return {typeKey:'hangul:word',title:'보고 쓰기',word:w,visual:w,answer:jamo(w),sizes:[...w].map(ch=>jamo(ch).length),noHand:true,keys:JKEY,groups:[{name:'자음',keys:CATCH_JAMO_INITIAL},{name:'모음',keys:CATCH_JAMO_VOWEL},{name:'받침',keys:CATCH_JAMO_FINAL.filter(Boolean)}],example:'보이는 단어를 그대로 입력해요',listen:'보고 써 봐요. '+w+'. '+w+'.'}
+ if(type==='math:calc'){
+  if(b.age>=8){const a=range(5,19),c=range(3,12),d=range(2,Math.min(10,a+c-1));return {typeKey:type,stage:st,title:'세 수 계산',visual:a+' + '+c+' − '+d+' = □',answer:String(a+c-d),keys:NKEY,example:'앞에서부터 차례로 계산해요',prompt:'계산해서 알맞은 숫자를 찾아요.'}}
+  if(b.age>=7){const a=range(10,49),c=range(2,9),sub=random(2)===0;return {typeKey:type,stage:st,title:sub?'두 자리 뺄셈':'두 자리 덧셈',visual:sub?((a+c)+' − '+c+' = □'):(a+' + '+c+' = □'),answer:String(sub?a:a+c),keys:NKEY,example:'일의 자리부터 천천히!',prompt:'빈칸에 알맞은 숫자를 찾아 보세요.'}}
+  const max=b.age<=4?7:b.age===5?15:20,a=range(1,Math.max(2,max-2)),c=range(1,max-a),sub=random(2)===0;
+  return {typeKey:type,stage:st,title:'계산하기',visual:sub?((a+c)+' − '+c+' = □'):(a+' + '+c+' = □'),answer:String(sub?a:a+c),keys:NKEY,example:'예: 2 + 1 = □',prompt:'빈칸에 알맞은 숫자를 찾아 보세요.'}
+ }
+ if(type==='math:blank'){
+  const max=b.age<=4?8:b.age===5?15:b.age===6?20:30,a=range(1,Math.max(2,max-2)),c=range(1,max-a),sub=b.age>=6&&random(2)===0;
+  return {typeKey:type,stage:st,title:'빈칸 채우기',visual:sub?((a+c)+' − □ = '+a):((a+c)+' = '+a+' + □'),answer:String(c),keys:NKEY,example:'예: 5 = 2 + □',prompt:'빈칸에 알맞은 숫자를 찾아 보세요.'}
+ }
+ if(type==='math:mul'){
+  if(b.age<=5){const a=range(2,b.step>=2?4:3),c=range(2,a===2?5:3);return {typeKey:type,stage:st,title:'묶어 세기',visual:Array(c).fill('●'.repeat(a)).join('  '),answer:String(a*c),keys:NKEY,example:a+'개씩 '+c+'묶음 = 모두 몇 개?',prompt:a+'개씩 '+c+'묶음이에요. 모두 몇 개인지 찾아요.'}}
+  const factors=b.age===6?[2,5,3,4]:b.age===7?[2,3,4,5,6]:[2,3,4,5,6,7,8,9],a=pick(factors),c=range(2,b.age===6?6:9);
+  return {typeKey:type,stage:st,title:'곱셈하기',visual:a+' × '+c+' = □',answer:String(a*c),keys:NKEY,example:'예: 2 × 3 = 6',prompt:'곱셈을 계산해서 알맞은 수를 찾아요.'}
+ }
+ if(type==='math:clock'){
+  const h=range(1,12);
+  if(b.age<=5){return q('시계 읽기','몇 시일까요?',h+'시',smallKeys(h+'시',Array.from({length:12},(_,i)=>(i+1)+'시'),4),{clockHour:h,clockMinute:0,clockMode:'choice',svgSig:'clk:'+h+':0',example:'긴 바늘 12 고정 · 짧은 바늘 숫자를 읽어요',prompt:'시계가 몇 시인지 골라요.'})}
+  const min=b.age===6?pick([0,30]):pick([0,5,10,15,20,25,30,35,40,45,50,55]);
+  const fmt=(hh,mm)=>mm===0?hh+'시':hh+'시 '+mm+'분',ans=fmt(h,min);
+  const pool=[];for(let d of [-2,-1,1,2]){const mh=((h-1+d+12)%12)+1;pool.push(fmt(mh,min));if(b.age>=7)pool.push(fmt(h,(min+15)%60))}
+  return q('시계 읽기','몇 시 몇 분일까요?',ans,smallKeys(ans,pool,4),{clockHour:h,clockMinute:min,clockMode:'choice',noHand:min!==0,svgSig:'clk:'+h+':'+min,example:min===0?'긴 바늘이 12면 정각!':'짧은 바늘=시, 긴 바늘=분',prompt:'시계가 몇 시인지 골라요.'})
+ }
+ if(type==='math:seq'){
+  if(b.age<=3){const s=range(1,5),seq=[s,s+1,s+2,s+3];return {typeKey:type,stage:st,title:'규칙 찾기',visual:seq.slice(0,3).join(' → ')+' → □',answer:String(seq[3]),keys:NKEY,example:'예: 1 → 2 → 3 → □',prompt:'숫자 규칙을 보고 빈칸에 알맞은 수를 찾아요.'}}
+  if(b.age===4){const step=pick([1,2]),s=range(1,step===1?7:5),seq=[s,s+step,s+step*2,s+step*3];return {typeKey:type,stage:st,title:'규칙 찾기',visual:seq.slice(0,3).join(' → ')+' → □',answer:String(seq[3]),keys:NKEY,example:'예: 1 → 2 → 3 → □',prompt:'숫자 규칙을 보고 빈칸에 알맞은 수를 찾아요.'}}
+  if(b.age===5){const step=pick([2,3,-1]),start=step>0?range(1,8):range(6,12),len=step===2?5:4,seq=Array.from({length:len},(_,i)=>start+i*step),slot=b.step>=2?pick([2,len-1]):len-1,ans=seq[slot];return {typeKey:type,stage:st,title:'규칙 찾기',visual:seq.map((v,i)=>i===slot?'□':String(v)).join(' → '),answer:String(ans),keys:NKEY,example:'예: 2 → 4 → 6 → □',prompt:'숫자 규칙을 보고 빈칸에 알맞은 수를 찾아요.'}}
+  if(b.age>=7&&random(2)===0){const start=range(1,5),diffs=[1,2,3,4],seq=[start];for(const d of diffs)seq.push(seq[seq.length-1]+d);const ans=seq[4];return {typeKey:type,stage:st,title:'규칙 찾기',visual:seq.slice(0,4).join(' → ')+' → □',answer:String(ans),keys:NKEY,example:'늘어나는 수(+1, +2, +3…)를 찾아요',prompt:'커지는 규칙을 보고 빈칸에 알맞은 수를 찾아요.'}}
+  const step=pick(b.age===6?[2,3,4,5,-2,-3]:[4,5,6,-3,-4]),maxV=b.age===6?30:60,minStart=step>0?1:1-step*3,maxStart=step>0?maxV-step*3:maxV,start=range(minStart,Math.max(minStart,maxStart)),seq=[0,1,2,3].map(i=>start+i*step),slot=pick([1,2,3]),ans=seq[slot];
+  return {typeKey:type,stage:st,title:'규칙 찾기',visual:seq.map((v,i)=>i===slot?'□':String(v)).join(' → '),answer:String(ans),keys:NKEY,example:'일정하게 변하는 수를 찾아요',prompt:'숫자 규칙을 보고 빈칸에 알맞은 수를 찾아요.'}
+ }
+ if(type==='math:measure'){
+  if(b.age<=4){
+   if(random(2)===0){const pair=pick([['🐘','🐭',true],['🍉','🍓',true],['🚗','🚲',true],['📚','🪶',true],['🪨','🎈',true],['🐻','🐰',true]]),askHeavy=random(2)===0,ans=askHeavy?pair[0]:pair[1];return q(askHeavy?'더 무거운 쪽':'더 가벼운 쪽','저울을 보고 골라요',ans,[pair[0],pair[1]],{svgVisual:buildMeasureSvg({kind:'balance',left:pair[0],right:pair[1],leftHeavy:pair[2]}),svgSig:'bal:'+pair[0]+pair[1]+askHeavy,example:'아래로 내려간 쪽이 더 무거워요'})}
+   const vals=shuffled([3,7]),askLong=random(2)===0,ans=askLong?(vals[0]>vals[1]?'A':'B'):(vals[0]<vals[1]?'A':'B');
+   return q(askLong?'더 긴 막대':'더 짧은 막대','A와 B를 비교해요',ans,['A','B'],{svgVisual:buildMeasureSvg({kind:'bars',bars:[{label:'A',v:vals[0],color:'#38bdf8'},{label:'B',v:vals[1],color:'#fbbf24'}]}),svgSig:'bar:'+vals.join(',')+askLong,example:'눈으로 길이를 비교해요'})
+  }
+  if(b.age===5){
+   const vals=shuffled([3,6,9]),askLong=random(2)===0,target=askLong?9:3,ans=['A','B','C'][vals.indexOf(target)];
+   return q(askLong?'가장 긴 막대':'가장 짧은 막대','A·B·C 중 골라요',ans,['A','B','C'],{svgVisual:buildMeasureSvg({kind:'bars',bars:vals.map((v,i)=>({label:['A','B','C'][i],v,color:['#38bdf8','#34d399','#f59e0b'][i]}))}),svgSig:'bar3:'+vals.join(',')+askLong,example:'세 막대의 길이를 비교해요'})
+  }
+  const max=10,len=range(2,9),col=pick(['#0ea5e9','#10b981','#f59e0b','#8b5cf6']);
+  return q('막대 길이 재기','몇 cm일까요?',len+'cm',smallKeys(len+'cm',Array.from({length:9},(_,i)=>(i+1)+'cm'),4),{svgVisual:buildMeasureSvg({kind:'ruler',len,max,color:col}),svgSig:'rul:'+len+col,example:'0에서 끝나는 숫자를 읽어요'})
+ }
+ if(type==='math:wordProblem'){
+  const minLv=b.age<=4?0:b.age===5?1:2,pool=MATH_WORD_PROBLEMS.filter(x=>x.min<=minLv);
+  const [emo,a,c,op,text]=pick(pool).tpl(),ans=op==='+'?a+c:a-c;
+  return {typeKey:type,stage:st,title:'수학 이야기 문제',emoji:emo,visual:text,answer:String(ans),keys:NKEY,example:op==='+'?'더해지는 수(+)를 구해요':'남은 수(−)를 구해요',prompt:text}
+ }
+ if(type==='math:money'){
+  const coins=[[100,2],[100,3],[100,5],[50,2],[500,1],[100,1]];
+  if(b.age<=5){const [c,cnt]=pick(coins),total=c*cnt;return q('동전 모두 얼마?','🪙 '+c+'원 × '+cnt+'개',total+'원',smallKeys(total+'원',['50원','100원','150원','200원','300원','400원','500원','600원'],4),{svgSig:'mon:'+c+'x'+cnt,example:'동전을 차례로 더해 봐요'})}
+  if(b.age===6){const a=pick([100,200,300,400,500]),c=pick([100,200,300]);return q('물건 값 합계','🍎 '+a+'원 + 🥛 '+c+'원',(a+c)+'원',smallKeys((a+c)+'원',['200원','300원','400원','500원','600원','700원','800원','900원'],4),{svgSig:'sum:'+a+'+'+c,example:'두 가격을 더해요'})}
+  const paid=pick([500,1000]),price=paid===500?pick([100,200,300,400]):pick([200,300,400,500,600,700,800]),ans=paid-price;
+  return q('거스름돈 구하기',paid+'원을 내고 '+price+'원짜리를 샀어요',ans+'원',smallKeys(ans+'원',['100원','200원','300원','400원','500원','600원','700원','800원'],4),{svgSig:'chg:'+paid+'-'+price,example:'낸 돈 − 물건 값 = 거스름돈'})
+ }
+ if(type==='math:calendar'){
+  if(b.age<=5){const idx=range(0,6),isNext=random(2)===0,ans=MATH_DAYS[(idx+(isNext?1:6))%7];return q(isNext?'내일 요일은?':'어제 요일은?','오늘: '+MATH_DAYS[idx],ans,smallKeys(ans,MATH_DAYS,4),{svgSig:'cal:'+idx+isNext,example:'월→화→수→목→금→토→일'})}
+  const idx=range(0,6),add=range(2,b.age===6?3:6),ans=MATH_DAYS[(idx+add)%7];
+  return q(add+'일 뒤 요일은?','오늘: '+MATH_DAYS[idx],ans,smallKeys(ans,MATH_DAYS,4),{svgSig:'cal:'+idx+'+'+add,example:'요일 순서대로 '+add+'칸 세어 봐요'})
+ }
+ // --- HANGUL ---
+ if(type==='hangul:same'){const pool=[...new Set(KOREAN_WORDS.join(''))],c=pick(pool);return q('같은 글자를 찾아요',c,c,smallKeys(c,pool,4),{example:'위에 보이는 글자와 똑같은 글자!'})}
+ if(type==='hangul:opposite'){
+  const pool=HANGUL_OPPOSITE_ITEMS.filter(x=>x[2]<=(b.age>=6?1:0)),[a,ans]=pick(pool);
+  return q('반대말을 찾아요',a+' ↔ □',ans,smallKeys(ans,HANGUL_OPPOSITE_ITEMS.map(x=>x[1]).filter(x=>x!==a),4),{example:'예: 위 ↔ 아래'})
+ }
+ if(type==='hangul:spelling'){
+  const avail=HANGUL_SPELLING_ITEMS.filter(x=>!avoidWords.includes(x[0])),[good,bad1,bad2]=pick(avail.length?avail:HANGUL_SPELLING_ITEMS);
+  return q('바른 글자를 찾아요','맞는 표기를 골라요',good,b.age>=6?[good,bad1,bad2]:[good,bad1],{word:good,example:'소리 나는 대로 쓰지 않은 바른 글자!'})
+ }
+ if(type==='hangul:combine'){
+  if(b.age>=6){const [c,v,t,ans]=pick(HANGUL_COMBINE_BATCHIM);return q('자음·모음·받침 조합',c+' + '+v+' + '+t+' = □',ans,smallKeys(ans,HANGUL_COMBINE_BATCHIM.map(x=>x[3]),4),{word:ans,example:'초성+모음+받침을 합쳐요'})}
+  const [c,v,ans]=pick(HANGUL_COMBINE_BASIC);return q('자음·모음 조합',c+' + '+v+' = □',ans,smallKeys(ans,HANGUL_COMBINE_BASIC.map(x=>x[2]),4),{word:ans,example:'예: ㄱ + ㅏ = 가'})
+ }
+ if(type==='hangul:readWord'){
+  const list=HANGUL_PICTURES.filter(x=>x[1].length<=(b.age<=5?2:4)&&!avoidWords.includes(x[1])),item=pick(list.length?list:HANGUL_PICTURES);
+  const others=HANGUL_PICTURES.filter(x=>x[1]!==item[1]).map(x=>x[0]);
+  return q('단어를 읽고 그림 찾기',item[1],item[0],smallKeys(item[0],others,4),{word:item[1],example:'글자를 소리 내어 읽고 알맞은 그림!'})
+ }
+ if(type==='hangul:batchim'){
+  const avail=HANGUL_BATCHIM_ITEMS.filter(x=>!avoidWords.includes(x[1])),[emo,w,tIdx,ci,vi,tf]=pick(avail.length?avail:HANGUL_BATCHIM_ITEMS);
+  const task=catchJamoTask(w[tIdx],2);
+  return {typeKey:type,stage:st,title:'받침을 찾아요',emoji:emo,word:w,target:tIdx,task,visual:'',answer:tf,keys:smallKeys(tf,['ㄱ','ㄴ','ㄹ','ㅁ','ㅂ','ㅅ','ㅇ','ㅊ'],4),choiceOnly:true,example:'맨 아래 받침 □ 자리에 들어갈 글자!',prompt:w+'. 아래 받침에 알맞은 글자를 골라요.'}
+ }
+ if(type==='hangul:sentence'){
+  const avail=HANGUL_SENTENCE_ITEMS.filter(x=>!avoidWords.includes(x[2])),[emo,sent,ans,opts]=pick(avail.length?avail:HANGUL_SENTENCE_ITEMS);
+  return q('짧은 문장 이해',sent,ans,opts,{emoji:emo,word:ans,example:'문장을 읽고 알맞은 낱말을 골라요',prompt:sent})
+ }
+ if(type==='hangul:easyWord'){
+  const pool=EASY_HANGUL_WORDS.filter(x=>x[1].length<=(b.age<=5?2:3)&&!avoidWords.includes(x[1])),item=pick(pool.length?pool:EASY_HANGUL_WORDS),w=item[1];
+  return {typeKey:type,stage:st,title:'쉬운 한글 단어 쓰기',emoji:item[0],word:w,visual:item[2],answer:jamo(w),sizes:[...w].map(ch=>jamo(ch).length),keys:JKEY,groups:[{name:'자음',keys:CATCH_JAMO_INITIAL},{name:'모음',keys:CATCH_JAMO_VOWEL},{name:'받침',keys:CATCH_JAMO_FINAL.filter(Boolean)}],listen:item[2]+'. '+w+'.',example:'그림을 보고 글자를 끝까지 입력해요',prompt:'그림을 보고 쉬운 한글 단어를 완성해요.'}
+ }
+ if(type==='hangul:emoji'){
+  const list=HANGUL_PICTURES.filter(x=>x[1].length<=(b.age<=5?2:4)&&!avoidWords.includes(x[1])),item=pick(list.length?list:HANGUL_PICTURES),w=item[1];
+  if(b.age<=4){const task=catchJamoTask(w[0],0),missing=task.parts.find(p=>p.missing),jpool=missing.area==='vowel'?CATCH_JAMO_VOWEL:missing.area==='tail'?CATCH_JAMO_FINAL.filter(Boolean):CATCH_JAMO_INITIAL;return {typeKey:type,stage:st,title:'그림 보고 빈칸',emoji:item[0],visual:w,word:w,target:0,task,answer:task.expected,keys:smallKeys(task.expected,jpool),example:'강조된 □ 자리에 맞는 자음·모음!',listen:w+'. 그림을 보고 빈칸에 맞는 글자를 골라요.'}}
+  return {typeKey:type,stage:st,title:'그림 보고 쓰기',emoji:item[0],word:w,visual:item[2],answer:jamo(w),sizes:[...w].map(ch=>jamo(ch).length),noHand:w.length>2||!EASY_HANGUL_SET.has(w),keys:JKEY,groups:[{name:'자음',keys:CATCH_JAMO_INITIAL},{name:'모음',keys:CATCH_JAMO_VOWEL},{name:'받침',keys:CATCH_JAMO_FINAL.filter(Boolean)}],example:'그림을 보고 단어를 입력해요',listen:item[2]+'. '+w+'.'}
+ }
+ if(type==='hangul:initial'){
+  const list=HANGUL_PICTURES.filter(x=>x[1].length<=(b.age<=5?2:4)&&!avoidWords.includes(x[1])),item=pick(list.length?list:HANGUL_PICTURES),w=item[1];
+  if(b.age<=4){const task=catchJamoTask(w[0],0);return {typeKey:type,stage:st,title:'첫 자음 찾기',emoji:item[0],word:w,target:0,task,visual:'',answer:task.expected,jamoPool:'initial',keys:smallKeys(task.expected,CATCH_JAMO_INITIAL),example:'첫 글자의 □ 자음 자리를 채워요',listen:w+'. 첫 번째 자음을 골라요. '+w+'.'}}
+  return {typeKey:type,stage:st,title:'초성 퀴즈',emoji:item[0],word:w,visual:item[2]+' · '+[...w].map(leadConsonant).join(' '),answer:jamo(w),sizes:[...w].map(ch=>jamo(ch).length),noHand:w.length>2||!EASY_HANGUL_SET.has(w),keys:JKEY,groups:[{name:'자음',keys:CATCH_JAMO_INITIAL},{name:'모음',keys:CATCH_JAMO_VOWEL},{name:'받침',keys:CATCH_JAMO_FINAL.filter(Boolean)}],example:'초성 힌트를 보고 단어를 맞춰요',listen:item[2]+'. 초성 힌트를 보고 단어를 맞혀요.'}
+ }
+ if(type==='hangul:jamo'){
+  const pictured=HANGUL_PICTURES.filter(x=>!avoidWords.includes(x[1])),pic=b.age<=4?pick(pictured.length?pictured:HANGUL_PICTURES):null,pool=KOREAN_WORDS.filter(x=>x.length<=(b.age<=5?2:4)&&!avoidWords.includes(x)),w=pic?pic[1]:pick(pool.length?pool:KOREAN_WORDS);
+  const target=b.age<=3?0:random(w.length),ch=w[target],task=catchJamoTask(ch,b.age<=3?0:random(3)),missing=task.parts.find(p=>p.missing),jpool=missing.area==='vowel'?CATCH_JAMO_VOWEL:missing.area==='tail'?CATCH_JAMO_FINAL.filter(Boolean):CATCH_JAMO_INITIAL;
+  return {typeKey:type,stage:st,title:'빈칸 채우기',emoji:pic?.[0],visual:w,word:w,target,task,answer:task.expected,keys:smallKeys(task.expected,jpool),example:'강조된 □ 자리에 맞는 자음·모음!',listen:w+'. 빈칸에 맞는 글자를 골라요. '+w+'.'}
+ }
+ if(type==='hangul:word'){
+  const pool=KOREAN_WORDS.filter(x=>x.length<=(b.age<=5?2:4)&&!avoidWords.includes(x)),w=pick(pool.length?pool:KOREAN_WORDS);
+  return {typeKey:type,stage:st,title:'보고 쓰기',word:w,visual:w,answer:jamo(w),sizes:[...w].map(ch=>jamo(ch).length),noHand:true,keys:JKEY,groups:[{name:'자음',keys:CATCH_JAMO_INITIAL},{name:'모음',keys:CATCH_JAMO_VOWEL},{name:'받침',keys:CATCH_JAMO_FINAL.filter(Boolean)}],example:'보이는 단어를 그대로 입력해요',listen:'보고 써 봐요. '+w+'. '+w+'.'}
+ }
+ // --- ENGLISH ---
+ if(type==='english:case'){const wantUpper=random(2)===0,c=pick(EKEY),ch=wantUpper?c.toUpperCase():c,ex=c==='a'?'B':'A';return q('대문자·소문자 구별',ch,wantUpper?'대문자':'소문자',['대문자','소문자'],{caseCue:ch,example:ex+'=대문자 · '+ex.toLowerCase()+'=소문자',prompt:'보이는 글자가 대문자인지 소문자인지 골라요.'})}
+ if(type==='english:recognize'){const c=pick(EKEY),upper=b.age<=4?true:random(2)===0,pool=upper?EKEY.map(x=>x.toUpperCase()):EKEY,ans=upper?c.toUpperCase():c;return q('같은 알파벳을 찾아요',ans,ans,smallKeys(ans,pool,4),{caseSensitive:true,example:'똑같은 알파벳을 눌러요'})}
+ if(type==='english:match'){const i=range(0,25),c=EKEY[i];return {typeKey:type,stage:st,title:'같은 글자',visual:c.toUpperCase()+' → □',answer:c,keys:smallKeys(c,EKEY),example:'대문자와 같은 소문자!',prompt:'대문자와 같은 소문자를 찾아요.'}}
+ if(type==='english:next'){
+  if(b.age<=4){const i=range(1,24),prev=EKEY[i-1].toUpperCase(),c=EKEY[i].toUpperCase(),answer=EKEY[i+1].toUpperCase();return q('다음 알파벳을 찾아요',prev+' → '+c+' → □',answer,smallKeys(answer,EKEY.map(x=>x.toUpperCase()),4),{caseSensitive:true,example:'예: A → B → □',prompt:'다음 알파벳을 찾아요.'})}
+  if(b.age>=6&&random(2)===0){const i=range(0,23),a=EKEY[i+1].toUpperCase(),c=EKEY[i+2].toUpperCase(),answer=EKEY[i];return {typeKey:type,stage:st,title:'앞 알파벳 찾기',visual:'□ → '+a+' → '+c,answer,keys:smallKeys(answer,EKEY),example:'순서상 바로 앞 알파벳!',prompt:'빈칸에 들어갈 앞 알파벳을 찾아요.'}}
+  const i=range(1,24),prev=EKEY[i-1],c=EKEY[i],answer=EKEY[i+1];
+  return {typeKey:type,stage:st,title:'다음 글자',visual:prev.toUpperCase()+' → '+c.toUpperCase()+' → □',answer,keys:smallKeys(answer,EKEY),example:'예: A → B → □',prompt:'다음 알파벳을 찾아요.'}
+ }
+ if(type==='english:color'){const [icon,w]=pick(ENGLISH_COLORS);return q('무슨 색일까요?',icon,w,smallKeys(w,ENGLISH_COLORS.map(x=>x[1]),b.age<=4?3:4),{example:'보이는 색의 영어 이름을 골라요'})}
+ if(type==='english:link'){const avail=ENGLISH_PICTURES.filter(x=>!avoidWords.includes(x[1])),item=pick(avail.length?avail:ENGLISH_PICTURES);return q('그림에 맞는 영어 단어',item[0],item[1],smallKeys(item[1],ENGLISH_PICTURES.map(x=>x[1]),3),{word:item[1],link:{emoji:item[0],word:item[1]},example:'1단계 단어 → 2단계 첫 글자 (+25%!)',prompt:'그림에 알맞은 영어 단어를 골라요.'})}
+ if(type==='english:picture'){const pool=ENGLISH_PICTURES.filter(x=>x[1].length<=(b.age<=5?4:6)&&!avoidWords.includes(x[1])),item=pick(pool.length?pool:ENGLISH_PICTURES),rest=[...item[1].slice(1).toUpperCase()].join(' ');return {typeKey:type,stage:st,title:'첫 알파벳',emoji:item[0],word:item[1],visual:'□ '+rest,answer:item[1][0],keys:b.age<=4?smallKeys(item[1][0],EKEY):EKEY,listen:item[1],lang:'en-US',example:'그림의 맨 앞 알파벳 □ 채우기',prompt:'그림의 영어 단어에서 첫 번째 알파벳을 찾아요.'}}
+ if(type==='english:phonics'){const avail=ENGLISH_PHONICS_ITEMS.filter(x=>!avoidWords.includes(x[1])),[emo,w,ans,lbl]=pick(avail.length?avail:ENGLISH_PHONICS_ITEMS);return q('파닉스 '+lbl+' 찾기',w.replace(ans,'□'),ans,smallKeys(ans,EKEY,4),{emoji:emo,word:w,listen:w,lang:'en-US',example:'소리 내어 읽고 첫 소리를 골라요',prompt:w+'. 첫 소리에 맞는 알파벳을 골라요.'})}
+ if(type==='english:wordChoice'){const avail=WORD_CHOICE_SETS.filter(x=>!avoidWords.includes(x[1])),item=pick(avail.length?avail:WORD_CHOICE_SETS);return q('그림 보고 영어 단어 고르기',item[3],item[1],[item[1],...item[2]],{emoji:item[0],word:item[1],listen:item[1],lang:'en-US',example:'그림과 비슷한 글자 중 맞는 단어!',prompt:'그림에 알맞은 영어 단어를 골라요.'})}
+ if(type==='english:word'){
+  // Keep NO Korean prompt so TTS speaks English word (en-US) directly (V127 invariant)
+  const pictured=ENGLISH_PICTURES.filter(x=>x[1].length<=(b.age<=5?4:6)&&!avoidWords.includes(x[1])),item=pick(pictured.length?pictured:ENGLISH_PICTURES),w=item[1],i=range(0,w.length-1);
+  return {typeKey:type,stage:st,title:'단어 완성',emoji:item[0],word:w,visual:item[2]+' · '+[...w].map((ch,idx)=>idx===i?'□':ch.toUpperCase()).join(' '),answer:w[i],keys:EKEY,listen:w,lang:'en-US',example:'□ 자리에 들어갈 알파벳!'}
+ }
+ if(type==='english:easyWord'){const avail=EASY_ENGLISH_WORDS.filter(x=>x[1].length<=(b.age<=5?3:5)&&!avoidWords.includes(x[1])),item=pick(avail.length?avail:EASY_ENGLISH_WORDS),w=item[1];return {typeKey:type,stage:st,title:'쉬운 영어 단어 쓰기',emoji:item[0],word:w,visual:item[2],answer:w,fullWord:true,keys:EKEY,keyboard:'en',listen:w,lang:'en-US',example:'□'.repeat(w.length).split('').join(' ')+' · 뜻 보고 전체 입력',prompt:'그림과 뜻을 보고 영어 단어를 모두 입력해요.'}}
+ if(type==='english:order'){const pool=ENGLISH_PICTURES.filter(x=>x[1].length<=(b.age<=5?4:6)),[emoji,w]=pick(pool.length?pool:ENGLISH_PICTURES),j=range(0,w.length-2),a=[...w];[a[j],a[j+1]]=[a[j+1],a[j]];const sc=shuffled([...w]).join('');const mixed=sc===w?[...w].reverse().join(''):sc;return q('올바른 글자 순서',emoji+' '+[...mixed].join(' '),w,smallKeys(w,[a.join(''),[...w].reverse().join(''),...ENGLISH_WORDS.filter(x=>x.length===w.length)],4),{word:w,example:'섞인 글자를 바른 순서로!'})}
+ if(type==='english:sentence'){const avail=ENGLISH_SENTENCE_ITEMS.filter(x=>!avoidWords.includes(x[2])),[emo,sent,ans,opts]=pick(avail.length?avail:ENGLISH_SENTENCE_ITEMS);return q('영어 짧은 문장 이해',sent,ans,opts,{emoji:emo,word:ans,listen:sent.replace('____',ans),lang:'en-US',example:'그림과 문장을 보고 알맞은 단어!',prompt:'그림을 보고 빈칸에 들어갈 영어 단어를 골라요.'})}
+ // --- LOGIC ---
+ const shapes=['🔴','🟡','🔵','🟩','🔺','⭐','🔷','🟣'],[sa,sb,sc]=shuffled(shapes);
+ if(type==='logic:match')return q('같은 그림을 찾아요',sa,sa,smallKeys(sa,shapes,4),{example:'위 그림과 똑같은 그림!'});
+ if(type==='logic:odd'){
+  if(b.age<=3){return q('다른 그림을 찾아요',shuffled([sa,sa,sa,sb]).join(' '),sb,[sa,sb,sc],{example:'혼자만 다른 그림을 눌러요'})}
+  if(b.age===4&&random(2)===0){return q('다른 그림을 찾아요',shuffled([sa,sa,sa,sb]).join(' '),sb,[sa,sb,sc],{example:'혼자만 다른 그림을 눌러요'})}
+  const [group,odd,why]=pick(LOGIC_ODD_CATEGORIES),shown=shuffled([...group,odd]);
+  return q('종류가 다른 것 찾기',shown.join(' '),odd,shown,{svgSig:'odd:'+odd+group.join(''),example:'같은 종류끼리 묶어 보세요! ('+why+')',prompt:'종류가 다른 그림 하나를 골라요.'})
+ }
+ if(type==='logic:pattern'){
+  if(b.age<=3){const pat=[sa,sb],seq=[sa,sb,sa,sb,sa];return q('다음 그림을 찾아요',seq.slice(0,4).join(' ')+' □',seq[4],smallKeys(seq[4],shapes,4),{example:'예: 🔴 🔵 🔴 🔵 □'})}
+  if(b.age===4){const pat=random(2)?[sa,sb,sc]:[sa,sa,sb],seq=Array.from({length:6},(_,i)=>pat[i%pat.length]),ans=seq.pop();return q('다음 그림을 찾아요',seq.join(' ')+' □',ans,smallKeys(ans,shapes,4),{example:'반복되는 묶음을 찾아 봐요'})}
+  if(b.age===5){const pat=pick([[sa,sa,sb],[sa,sb,sb],[sa,sb,sc]]),seq=Array.from({length:7},(_,i)=>pat[i%pat.length]),ans=seq.pop();return q('규칙을 찾고 다음 그림!',seq.join(' ')+' □',ans,smallKeys(ans,shapes,4),{example:'같은 묶음이 반복돼요!',prompt:'반복되는 규칙을 보고 빈칸에 들어갈 그림을 골라요.'})}
+  const pat=[sa,sb,sc],seq=Array.from({length:6},(_,i)=>pat[i%pat.length]),slot=pick([2,4,5]),ans=seq[slot];
+  return q('규칙 빈칸 채우기',seq.map((x,i)=>i===slot?'□':x).join(' '),ans,smallKeys(ans,shapes,4),{example:'세 개씩 묶어 규칙을 찾아요'})
+ }
+ if(type==='logic:memory'){
+  const len=b.age<=3?2:b.age===4?3:st==='5-1'?3:b.age<=6?4:5,sequence=shuffled(shapes).slice(0,len),ans=sequence.join(' ');
+  const opts=[ans,sequence.slice().reverse().join(' '),[...sequence.slice(1),sequence[0]].join(' '),[sequence[1],sequence[0],...sequence.slice(2)].join(' ')].filter((x,i,arr)=>arr.indexOf(x)===i);
+  return q('그림 순서 기억하기',ans,ans,opts,{memory:true,example:len+'개 순서를 기억한 뒤 골라요',prompt:'그림 순서를 잘 보고 기억해요.'})
+ }
+ if(type==='logic:size'){
+  if(b.age<=3){const askBig=random(2)===0;return q('더 '+(askBig?'큰':'작은')+' 원을 찾아요','●　⬤',askBig?'큰 원':'작은 원',['작은 원','큰 원'],{sizeChoice:true,example:'두 원의 크기를 비교해요'})}
+  if(b.age===4){const rs=shuffled([10,18,26]),labels=['A','B','C'],mode=pick([0,2]),sorted=[...rs].sort((x,y)=>x-y),ans=labels[rs.indexOf(sorted[mode])];return q(mode===0?'가장 작은 원':'가장 큰 원','A·B·C 중 골라요',ans,labels,{svgVisual:buildSizeOrderSvg(rs.map((r,i)=>({label:labels[i],r,color:['#38bdf8','#34d399','#f59e0b'][i]}))),svgSig:'sz3:'+rs.join(',')+mode,example:'세 원의 크기를 비교해요'})}
+  const rs=shuffled([8,14,20,26]),labels=['A','B','C','D'],sorted=[...rs].sort((x,y)=>x-y),mode=pick([0,1,2,3]),names=['가장 작은','두 번째로 작은','두 번째로 큰','가장 큰'];
+  const ans=labels[rs.indexOf(sorted[mode])];
+  return q(names[mode]+' 원 찾기','A·B·C·D 중 골라요',ans,labels,{svgVisual:buildSizeOrderSvg(rs.map((r,i)=>({label:labels[i],r,color:['#60a5fa','#34d399','#fbbf24','#f472b6'][i]}))),svgSig:'sz4:'+rs.join(',')+mode,example:'크기 순서대로 줄 세워 생각해요'})
+ }
+ if(type==='logic:classify'){
+  const set=pick(LOGIC_CLASSIFY_SETS),ti=range(0,2)*2,o1=(ti+2)%6,o2=(ti+4)%6,ans=pick(set[ti+1]),alts=shuffled([...set[o1+1],...set[o2+1]]).slice(0,3);
+  return q(set[ti]+' 골라내기',set[ti]+'에 속하는 그림은?',ans,[ans,...alts],{svgSig:'cls:'+set[ti]+ans+alts.join(''),example:'같은 종류의 그림을 찾아요'})
+ }
+ if(type==='logic:direction'){
+  const dirs=[['위',-1,0],['아래',1,0],['왼쪽',0,-1],['오른쪽',0,1]],items=shuffled(['🍎','⭐','⚽','🚗','🐱','🌸']),[dName,dr,dc]=pick(dirs);
+  const cells={'1,1':'★'};let ans='';
+  for(const [nm,rr,cc] of dirs){const emo=items.shift();cells[(1+rr)+','+(1+cc)]=emo;if(nm===dName)ans=emo}
+  return q('★의 '+dName+'에 있는 그림은?','위치를 보고 골라요',ans,[ans,...['위','아래','왼쪽','오른쪽'].filter(x=>x!==dName).map(nm=>{const f=dirs.find(x=>x[0]===nm);return cells[(1+f[1])+','+(1+f[2])]})],{svgVisual:buildGridSvg(3,3,cells),svgSig:'dir:'+dName+ans+cells['0,1'],example:'가운데 ★을 기준으로 찾아봐요'})
+ }
+ if(type==='logic:spatial'){
+  if(b.age>=7&&random(2)===0){
+   const presets=[[[0,0,0],[1,0,0]],[[0,0,0],[1,0,0],[0,1,0]],[[0,0,0],[0,0,1],[1,0,0]],[[0,0,0],[1,0,0],[0,1,0],[0,0,1]],[[0,0,0],[1,0,0],[2,0,0],[0,0,1]],[[0,0,0],[1,0,0],[0,1,0],[1,1,0],[0,0,1]]];
+   const blocks=pick(presets),ans=String(blocks.length);
+   return q('쌓기나무 개수 세기','숨은 나무까지 모두 몇 개?',ans,smallKeys(ans,['1','2','3','4','5','6'],4),{svgVisual:buildSpatialSvg({kind:'cubes',blocks}),svgSig:'cub:'+blocks.length+JSON.stringify(blocks),example:'아래 숨어 있는 나무도 세어요'})
+  }
+  const shape=pick(['arrow','L','T']),col=pick(['#0ea5e9','#10b981','#f59e0b','#8b5cf6']);
+  if(b.age>=6){const startRot=pick([0,90,180,270]),ansRot=(startRot+90)%360,labels=['A','B','C','D'],rots=shuffled([0,90,180,270]),ans=labels[rots.indexOf(ansRot)];return q('시계 방향 90° 회전','위 도형을 오른쪽으로 돌리면?',ans,labels,{svgVisual:buildSpatialSvg({kind:'single',shape,rot:startRot,color:col})+buildSpatialSvg({kind:'grid',items:rots.map((rot,i)=>({shape,rot,color:col,label:labels[i]}))}),svgSig:'rot90:'+shape+startRot+rots.join(','),example:'오른쪽으로 한 번 돌려 상상해요'})}
+  const baseRot=pick([0,90,180,270]),oddRot=(baseRot+pick([90,180,270]))%360,labels=['A','B','C','D'],oddIdx=range(0,3),items=labels.map((label,i)=>({shape,rot:i===oddIdx?oddRot:baseRot,color:col,label}));
+  return q('방향이 다른 도형 찾기','A·B·C·D 중 골라요',labels[oddIdx],labels,{svgVisual:buildSpatialSvg({kind:'grid',items}),svgSig:'rot:'+shape+baseRot+oddRot+oddIdx,example:'세 도형과 다른 방향을 찾아요'})
+ }
+ if(type==='logic:deduce'){
+  const pool=LOGIC_DEDUCE_ITEMS.filter(x=>x.min<=(b.age>=6?1:0)),item=pick(pool);
+  return q('힌트로 맞히기',item.text,item.ans,item.opts,{svgSig:'ded:'+item.text.slice(0,12),example:'힌트를 차례로 읽어 봐요',prompt:item.text})
+ }
+ // --- LIFE & NATURE ---
+ if(type==='life:nature'){const [emo,t,ans,opts]=pick(LIFE_NATURE_ITEMS);return q('동식물 탐구',t,ans,opts,{emoji:emo,svgSig:'nat:'+ans+t.slice(0,8),prompt:t})}
+ if(type==='life:season'){const [emo,t,ans,opts]=pick(LIFE_SEASON_ITEMS);return q('계절과 날씨',t,ans,opts,{emoji:emo,svgSig:'sea:'+ans+t.slice(0,8),prompt:t})}
+ if(type==='life:commonsense'){const [emo,t,ans,opts]=pick(LIFE_COMMONSENSE_ITEMS);return q('생활 상식',t,ans,opts,{emoji:emo,svgSig:'com:'+ans+t.slice(0,8),prompt:t})}
+ if(type==='life:traffic'){
+  const [emoOrLight,t,ans,opts]=pick(LIFE_TRAFFIC_ITEMS),isLight=['red','yellow','green'].includes(emoOrLight);
+  return q('교통안전',t,ans,opts,{...(isLight?{svgVisual:buildSpatialSvg({kind:'traffic',light:emoOrLight})}:{emoji:emoOrLight}),svgSig:'trf:'+emoOrLight+ans,prompt:t})
+ }
+ if(type==='life:tool'){const [emo,t,ans,opts]=pick(LIFE_TOOL_ITEMS);return q('물건의 용도',t,ans,opts,{emoji:emo,svgSig:'tol:'+ans+t.slice(0,8),prompt:t})}
+ if(type==='life:routine'){const [emo,t,ans,opts]=pick(LIFE_ROUTINE_ITEMS);return q('일상생활 순서',t,ans,opts,{emoji:emo,svgSig:'rou:'+ans+t.slice(0,8),prompt:t})}
+ return null;
+}
+function previewQuestion(typeKey,stage,role='dohu'){
+ const spec=QUESTION_CATALOG[typeKey];if(!spec)return null;
+ const st=clampStage(isValidStage(stage)?stage:recommendedAgeStage(role),spec.minStage,spec.maxStage);
+ const q=generateQuestionForType(typeKey,st,role,[]);
+ if(!q)return null;
+ q.subject=spec.subject;q.level=stageToLegacyLevel(st);q.stage=st;
+ return q;
+}
+function question(role,config={},avoidWords=[],forcedType=null){
+ const st=isValidStage(config.stage)?config.stage:(Number(config.level)===2?'5-1':Number(config.level)===1?'3-1':roleStage(role));
+ const type=STUDY_TYPE_KEYS.has(forcedType)?forcedType:pick(enabledQuestionTypes(role,{...roleConfig(role),...config,stage:st}));
+ return generateQuestionForType(type,st,role,avoidWords);
+}
+function weightedPickType(role,allowed,cfg){
+ if(!allowed.length)return null;
+ const weights=allowed.map(k=>effectiveTypeConfig(role,k,cfg)?.weight||100);
+ const total=weights.reduce((s,w)=>s+w,0);
+ if(total<=0)return pick(allowed);
+ let r=Math.random()*total;
+ for(let i=0;i<allowed.length;i++){r-=weights[i];if(r<=0)return allowed[i]}
+ return allowed[allowed.length-1];
 }
 const Q_HISTORY='familyRaidQuestionHistoryV2';
 function freshQuestion(role,previous,mode=battle?(battle.mode||(battleRoles().length===1?'solo':'cooperative')):'cooperative',repeatType=false){
@@ -503,29 +1198,47 @@ function freshQuestion(role,previous,mode=battle?(battle.mode||(battleRoles().le
  const forcedType=repeatType?inferTypeKey(previous):null,enabled=enabledQuestionTypes(role,cfg),subjects=[...new Set(enabled.map(k=>STUDY_TYPES[k][0]))],previousSubjects=history.slice(-2).map(q=>q.subject);
  const subject=forcedType?STUDY_TYPES[forcedType][0]:pick(subjects.filter(s=>!previousSubjects.includes(s)).length?subjects.filter(s=>!previousSubjects.includes(s)):subjects);
  const allowed=enabled.filter(k=>STUDY_TYPES[k][0]===subject);
- // When skipping, keep the question's exact category and current difficulty
- // (remote changes still apply after the next correctly answered question).
- const level=forcedType&&[1,2].includes(previous?.level)?previous.level:Number(cfg.level||1)===2?2:1;
+ const effForced=forcedType?effectiveTypeConfig(role,forcedType,cfg):null;
+ const baseStage=forcedType&&isValidStage(previous?.stage)?previous.stage:(effForced?effForced.stage:cfg.stage);
+ const level=forcedType&&[1,2].includes(previous?.level)?previous.level:stageToLegacyLevel(baseStage);
  const limit=subject==='math'?7:24,recent=history.filter(q=>q.subject===subject).slice(-limit);
  const avoid=[...recent.map(q=>q.word).filter(Boolean),...(previous?.word?[previous.word]:[])];
- const signature=q=>q.word?'word:'+q.word:q.clockHour?'clock:'+q.clockHour:q.title+':'+q.visual+':'+q.answer,prior=previous?signature(previous):null,prevType=!forcedType?inferTypeKey(previous):null;
+ const signature=q=>q.svgSig?q.typeKey+':'+q.svgSig:q.word?'word:'+q.word:q.clockHour?'clock:'+q.clockHour+':'+(q.clockMinute||0):q.title+':'+q.visual+':'+q.answer;
+ const basicSig=q=>q.word?'word:'+q.word:q.title+':'+q.visual+':'+q.answer;
+ const prior=previous?signature(previous):null,priorBasic=previous?basicSig(previous):null,prevType=!forcedType?inferTypeKey(previous):null;
+ const isSecret=!!(battle?.secretRoom&&mode==='cooperative');
  let q,alternate=null;
  const wantHand=forcedType&&previous?.hand===true&&mode!=='solo';
  for(let i=0;i<80;i++){
-  q=question(role,{...cfg,subject,level},avoid,forcedType||pick(allowed));
-  if(prior===signature(q))continue;
+  const chosenType=forcedType||weightedPickType(role,allowed,cfg);
+  const eff=effectiveTypeConfig(role,chosenType,cfg);
+  const rawStage=forcedType&&isValidStage(previous?.stage)?previous.stage:(eff?eff.stage:baseStage);
+  let qStage=rawStage,secretBoost=0;
+  if(isSecret){
+   if(forcedType&&isValidStage(previous?.stage)){qStage=previous.stage;secretBoost=Number(previous.secretBoost||0)}
+   else{
+    const meta=QUESTION_CATALOG[chosenType],minIdx=meta?stageIndex(meta.minStage):0,maxIdx=meta?stageIndex(meta.maxStage):CURRICULUM_STAGES.length-1;
+    const rawIdx=Math.max(minIdx,Math.min(maxIdx,stageIndex(rawStage)));
+    const step=random(2)?2:1,boostedIdx=Math.min(maxIdx,rawIdx+step);
+    qStage=stageByIndex(boostedIdx)||rawStage;
+    secretBoost=Math.max(0,boostedIdx-rawIdx);
+   }
+  }
+  q=question(role,{...cfg,subject,level:stageToLegacyLevel(qStage),stage:qStage},avoid,chosenType);
+  if(!q)continue;
+  q.stage=qStage;if(secretBoost>0)q.secretBoost=secretBoost;
+  if(prior===signature(q)||(priorBasic&&basicSig(q)===priorBasic))continue;
   if(wantHand&&q.noHand&&i<60){alternate=alternate||q;continue}
   if(prevType&&q.typeKey===prevType&&i<20){alternate=alternate||q;continue}
   alternate=q;if(!recent.some(r=>r.key===signature(q)))break
  }
- // If the recent-history pool is exhausted, prefer any different question
- // rather than returning the immediately skipped one.
- if(prior===signature(q)&&alternate)q=alternate;
- q.subject=subject;q.level=level;
+ if((!q||prior===signature(q)||(priorBasic&&basicSig(q)===priorBasic))&&alternate)q=alternate;
+ q.subject=subject;q.level=forcedType&&[1,2].includes(previous?.level)?previous.level:stageToLegacyLevel(q.stage||baseStage);if(!isValidStage(q.stage))q.stage=baseStage;
  const def=DEFAULT_CHILD_CONFIG[role]||DEFAULT_CHILD_CONFIG.dohu;
- const handRatio=mode==='solo'?0:clampRatio(cfg.handRatio,def.handRatio);
- const traceRatio=clampRatio(cfg.traceRatio,def.traceRatio);
- const handEligible=mode!=='solo'&&((!q.choiceOnly&&!q.noHand)||q.typeKey==='math:clock');
+ const tEff=effectiveTypeConfig(role,q.typeKey,cfg);
+ const handRatio=mode==='solo'?0:clampRatio(tEff?.handRatio??cfg.handRatio,def.handRatio);
+ const traceRatio=clampRatio(tEff?.traceRatio??cfg.traceRatio,def.traceRatio);
+ const handEligible=mode!=='solo'&&((!q.choiceOnly&&!q.noHand)||(q.typeKey==='math:clock'&&!q.clockMinute));
  const canHand=handRatio>0&&handEligible;
  if(forcedType&&typeof previous?.hand==='boolean'){
   q.hand=handEligible&&previous.hand;
@@ -537,7 +1250,7 @@ function freshQuestion(role,previous,mode=battle?(battle.mode||(battleRoles().le
   else if(recentElig.length>=3&&(recentHand/recentElig.length)<(handRatio/100)-0.25)q.hand=true;
   else q.hand=random(100)<handRatio;
  }else q.hand=false;
- if(q.hand&&q.typeKey==='math:clock'){q.choiceOnly=false;q.answer=String(q.clockHour);q.keys=NKEY;q.clockMode='hand';q.prompt='시계를 보고 몇 시인지 숫자로 써 보세요.'}
+ if(q.hand&&q.typeKey==='math:clock'&&!q.clockMinute){q.choiceOnly=false;q.answer=String(q.clockHour);q.keys=NKEY;q.clockMode='hand';q.prompt='시계를 보고 몇 시인지 숫자로 써 보세요.'}
  const traceEligible=!q.hand&&(!!traceTarget(q)||q.typeKey==='english:link');
  const canTrace=traceRatio>0&&traceEligible;
  if(forcedType&&typeof previous?.trace==='boolean'){
@@ -559,13 +1272,14 @@ function appendStudyLog(role,entry){try{const all=read(STUDY_LOG,{});const list=
 function recordStudyAttempt(cur,role,p,{solved=false,skipped=false,autoSkip=false}={}){
  if(!cur||!p?.q||!ROLES.includes(role))return;
  const k=inferTypeKey(p.q);if(!k)return;
- const s=STUDY_TYPES[k][0],l=p.q.level===2?2:1,h=p.traceUsed||p.tracePhase?2:(!!p.q.hand&&cur.mode!=='solo'&&(cur.roles||[]).length>1?1:0);
+ const s=STUDY_TYPES[k][0],st=isValidStage(p.q.stage)?p.q.stage:roleStage(role),l=p.q.level===2?2:stageToLegacyLevel(st),h=p.traceUsed||p.tracePhase?2:(!!p.q.hand&&cur.mode!=='solo'&&(cur.roles||[]).length>1?1:0);
  const now=Date.now(),ms=Math.max(0,Math.min(180000,Math.round(now-(p.qAt||now)))),w=Math.max(0,Math.min(20,Number(p.wrong||0)));
+ const re=Math.max(0,Math.min(20,Number(p.recogFail||0))),eu=Math.max(0,Math.min(20,Number(p.recogUncertain||0)));
  cur.study||={};cur.study[role]||={};
- const bk=k+'|'+l+'|'+h;
- const b=cur.study[role][bk]||(cur.study[role][bk]={s,k,l,h,n:0,ok:0,sk:0,w:0,ms:0,maxMs:0});
- b.n++;if(solved)b.ok++;else if(skipped)b.sk++;b.w+=w;b.ms+=ms;b.maxMs=Math.max(b.maxMs,ms);
- appendStudyLog(role,{at:now,v:APP_VERSION,battleId:cur.id||'',mode:cur.mode||((cur.roles||[]).length===1?'solo':'cooperative'),s,k,label:STUDY_TYPES[k][1],l,h,solved:!!solved,skipped:!!skipped,autoSkip:!!autoSkip,w,ms});
+ const bk=k+'|'+st+'|'+h;
+ const b=cur.study[role][bk]||(cur.study[role][bk]={s,k,l,st,h,n:0,ok:0,sk:0,w:0,re:0,eu:0,ms:0,maxMs:0});
+ b.n++;if(solved)b.ok++;else if(skipped)b.sk++;b.w+=w;b.re+=re;b.eu+=eu;b.ms+=ms;b.maxMs=Math.max(b.maxMs,ms);
+ appendStudyLog(role,{at:now,v:APP_VERSION,battleId:cur.id||'',mode:cur.mode||((cur.roles||[]).length===1?'solo':'cooperative'),s,k,label:STUDY_TYPES[k][1],l,st,h,solved:!!solved,skipped:!!skipped,autoSkip:!!autoSkip,w,re,eu,ms});
 }
 function flushStudy(cur){
  if(!cur||cur.studyFlushed)return;
@@ -580,7 +1294,36 @@ function flushStudy(cur){
  }
 }
 function studyInputLabel(h){return h===2?'따라 쓰기':h===1?'손글씨':'선택·키패드'}
-function studyStatus(b){const acc=b.n?b.ok/b.n:1,avgSec=b.n?b.ms/b.n/1000:0,avgW=b.n?b.w/b.n:0;if(acc<0.65||avgW>=0.9||avgSec>=16)return ['hard','어려움'];if(acc>=0.88&&avgW<=0.2&&avgSec<=7.5)return ['easy','쉬움'];return ['ok','적정']}
+function studyStatus(b){const valid=Math.max(0,b.n-(b.sk||0)),acc=valid?b.ok/valid:0,avgSec=valid?b.ms/valid/1000:0,avgW=valid?b.w/valid:0;if(!valid)return ['ok','넘김 위주'];if(acc<0.65||avgW>=0.9||avgSec>=16)return ['hard','어려움'];if(acc>=0.88&&avgW<=0.2&&avgSec<=7.5)return ['easy','쉬움'];return ['ok','적정']}
+function recommendTypeStage(role,typeKey,stage,studyObj=profile(role).study){
+ const spec=QUESTION_CATALOG[typeKey];if(!spec||!isValidStage(stage))return {ready:false,status:'hold',action:'hold',currentStage:stage,targetStage:stage,valid:0,ok:0,sk:0,w:0,re:0,eu:0,acc:0,avgSec:0,reason:'유형 정보를 확인하지 못했어요.'};
+ const eventsList=(studyObj?.allEvents||[]).filter(ev=>Number(ev.v)>=131).slice().reverse();
+ let valid=0,ok=0,sk=0,w=0,re=0,eu=0,ms=0,budgetMsSum=0;
+ const budgets=spec.speedBudgetSec||{choice:10,hand:16,trace:18};
+ for(const ev of eventsList){
+  for(const x of ev.stats||[]){
+   if(x.k!==typeKey||x.st!==stage)continue;
+   const v=Math.max(0,x.n-(x.sk||0)),mk=x.h===2?'trace':x.h===1?'hand':'choice';
+   valid+=v;ok+=x.ok;sk+=(x.sk||0);w+=x.w;re+=(x.re||0);eu+=(x.eu||0);ms+=x.ms;budgetMsSum+=v*((budgets[mk]||12)*1000);
+  }
+  if(valid>=20)break;
+ }
+ if(valid<20)return {ready:false,status:'hold',action:'hold',currentStage:stage,targetStage:stage,valid,ok,sk,w,re,eu,acc:valid?ok/valid:0,avgSec:valid?ms/valid/1000:0,reason:'유효 표본 부족 ('+valid+'/20문제, V131+ 동일 난이도·건너뛰기 제외)'};
+ const acc=ok/valid,avgMs=ms/valid,avgSec=avgMs/1000,budgetSec=(budgetMsSum/valid)/1000,recogTotal=re+eu;
+ if(acc>=0.90&&avgMs<=budgetMsSum/valid){
+  const next=clampStage(stepStage(stage,1),spec.minStage,spec.maxStage);
+  if(next===stage)return {ready:false,status:'keep',action:'keep',currentStage:stage,targetStage:stage,valid,ok,sk,w,re,eu,acc,avgSec,reason:'정답률 '+Math.round(acc*100)+'% · 평균 '+avgSec.toFixed(1)+'초(기준 '+budgetSec.toFixed(0)+'초) — 이미 최고 단계('+stage+')예요.'};
+  return {ready:true,status:'up',action:'up',currentStage:stage,targetStage:next,valid,ok,sk,w,re,eu,acc,avgSec,reason:'정답률 '+Math.round(acc*100)+'% · 평균 '+avgSec.toFixed(1)+'초(기준 '+budgetSec.toFixed(0)+'초)로 안정적 → '+next+' 한 단계 상향 추천'};
+ }
+ if(acc>=0.90)return {ready:false,status:'keep',action:'keep',currentStage:stage,targetStage:stage,valid,ok,sk,w,re,eu,acc,avgSec,reason:'정답률 '+Math.round(acc*100)+'%지만 평균 '+avgSec.toFixed(1)+'초(기준 '+budgetSec.toFixed(0)+'초)로 풀이 속도가 느려 현재 단계 유지를 추천해요.'};
+ if(acc>=0.70)return {ready:false,status:'keep',action:'keep',currentStage:stage,targetStage:stage,valid,ok,sk,w,re,eu,acc,avgSec,reason:'정답률 '+Math.round(acc*100)+'% · 적정 범위(70~89%) — 현재 단계('+stage+') 유지'};
+ if(recogTotal>0&&(recogTotal/Math.max(1,w)>=0.45||((ok+re)/valid)>=0.70)){
+  return {ready:false,status:'keep',action:'keep',currentStage:stage,targetStage:stage,valid,ok,sk,w,re,eu,acc,avgSec,reason:'정답률 '+Math.round(acc*100)+'%지만 손글씨 인식 오류/구분불가('+recogTotal+'회) 비중이 높아 하향을 보류하고 유지를 추천해요.'};
+ }
+ const prev=clampStage(stepStage(stage,-1),spec.minStage,spec.maxStage);
+ if(prev===stage)return {ready:false,status:'keep',action:'keep',currentStage:stage,targetStage:stage,valid,ok,sk,w,re,eu,acc,avgSec,reason:'정답률 '+Math.round(acc*100)+'% · 이미 기초 단계('+stage+')라 유지하며 연습을 권장해요.'};
+ return {ready:true,status:'down',action:'down',currentStage:stage,targetStage:prev,valid,ok,sk,w,re,eu,acc,avgSec,reason:'정답률 '+Math.round(acc*100)+'% · 오답 부담(70% 미만) — '+prev+' 한 단계 하향 검토 추천'};
+}
 function computeTuningRecommendation(study){
  const src=study?.currentVersion?.totals?.n>=5?{data:study.currentVersion,label:'현재 버전(V'+APP_VERSION+') 기준'}:study?.recent20?.totals?.n>=5?{data:study.recent20,label:'최근 20회 기준'}:{data:study,label:'전체 누적 기준'};
  const t=src.data?.totals||{n:0,ok:0,sk:0,w:0,ms:0,maxMs:0};
@@ -595,28 +1338,30 @@ function computeTuningRecommendation(study){
  else if(avgSec<=5.5&&accuracy>=0.92&&avgWrong<=0.15){counterScale=0.8;notes.push('매우 빠르고 정확해 반격 간격을 -20% 줄여도 좋아요.')}
  else if(avgSec<=7.5&&accuracy>=0.86&&avgWrong<=0.25){counterScale=0.9;notes.push('풀이 속도가 빨라 반격 간격을 -10% 줄여 긴장감을 높일 수 있어요.')}
  else notes.push('현재 반격 간격이 적정해요.');
- if(accuracy<0.62||avgWrong>=0.9){attackScale=1.2;notes.push('오답 부담이 커서 공격력을 +20% 높이거나 난이도를 쉬움으로 낮춰 보세요.')}
+ if(accuracy<0.62||avgWrong>=0.9){attackScale=1.2;notes.push('오답 부담이 커서 공격력을 +20% 높이거나 난이도를 낮춰 보세요.')}
  else if(accuracy<0.76||avgWrong>=0.5){attackScale=1.1;notes.push('공격력을 +10% 높이면 보스 처치가 더 즐거워져요.')}
- else if(accuracy>=0.92&&avgSec<=7){attackScale=0.85;notes.push('정답률과 속도가 높아 공격력을 -15% 낮추거나 기본 난이도를 추천해요.')}
+ else if(accuracy>=0.92&&avgSec<=7){attackScale=0.85;notes.push('정답률과 속도가 높아 공격력을 -15% 낮추거나 단계를 올려 보세요.')}
  else if(accuracy>=0.86&&avgSec<=9){attackScale=0.9;notes.push('조금 더 도전감을 주려면 공격력을 -10% 낮출 수 있어요.')}
  else notes.push('현재 공격력이 균형 잡혀 있어요.');
  return {ready:true,sourceLabel:src.label,counterScale,attackScale,accuracy,avgSec,avgWrong,weak,reason:notes.join(' ')};
 }
 function studyExportData(role){
  const p=profile(role),cfg=roleConfig(role),rec=computeTuningRecommendation(p.study);
- return {exportedAt:new Date().toISOString(),appVersion:APP_VERSION,role,name:NAMES[role],level:p.level,wins:p.wins,difficulty:roleDifficulty(role),handRatio:cfg.handRatio,traceRatio:cfg.traceRatio,questionTypes:cfg.questionTypes,tuning:roleTuning(role),recommendation:rec,syncedSummary:p.study,localRecentLog:readStudyLog(role)};
+ const typeRecommendations={};
+ for(const k of STUDY_TYPE_KEYS){const eff=effectiveTypeConfig(role,k,cfg);typeRecommendations[k]=recommendTypeStage(role,k,eff.stage,p.study)}
+ return {exportedAt:new Date().toISOString(),appVersion:APP_VERSION,role,name:NAMES[role],level:p.level,wins:p.wins,stage:cfg.stage,recommendedAgeStage:recommendedAgeStage(role),difficulty:roleDifficulty(role),handRatio:cfg.handRatio,traceRatio:cfg.traceRatio,questionTypes:cfg.questionTypes,typeOverrides:cfg.typeOverrides,raidBalance:{solo:effectiveRaidBalance('solo'),cooperative:effectiveRaidBalance('cooperative')},tuning:roleTuning(role),recommendation:rec,typeRecommendations,syncedSummary:p.study,localRecentLog:readStudyLog(role)};
 }
 function studyCsv(role){
  const data=studyExportData(role),esc=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
- const lines=[['구분','과목','문제유형','난이도','입력방식','시도수','정답수','정답률(%)','오답수','평균오답','넘기기','평균시간(초)','최대시간(초)'].map(esc).join(',')];
+ const lines=[['구분','과목','문제유형','세부난이도','기존난이도','입력방식','시도수','정답수','정답률(%)','오답수','인식실패','구분불가','평균오답','넘기기','평균시간(초)','최대시간(초)'].map(esc).join(',')];
  for(const b of data.syncedSummary.buckets){
-  lines.push(['유형별통계',SUBJECT_NAMES[b.s]||b.s,b.label,b.l===1?'쉬움':'기본',studyInputLabel(b.h),b.n,b.ok,b.n?Math.round(b.ok*100/b.n):0,b.w,b.n?(b.w/b.n).toFixed(2):'0.00',b.sk,b.n?(b.ms/b.n/1000).toFixed(2):'0.00',(b.maxMs/1000).toFixed(2)].map(esc).join(','));
+  lines.push(['유형별통계',SUBJECT_NAMES[b.s]||b.s,b.label,b.st||'미기록',b.l===1?'쉬움':'기본',studyInputLabel(b.h),b.n,b.ok,b.n?Math.round(b.ok*100/b.n):0,b.w,b.re||0,b.eu||0,b.n?(b.w/b.n).toFixed(2):'0.00',b.sk,b.n?(b.ms/b.n/1000).toFixed(2):'0.00',(b.maxMs/1000).toFixed(2)].map(esc).join(','));
  }
  if(data.localRecentLog.length){
   lines.push('');
-  lines.push(['개별기록시각','앱버전','모드','과목','문제유형','난이도','입력방식','결과','오답수','풀이시간(초)'].map(esc).join(','));
+  lines.push(['개별기록시각','앱버전','모드','과목','문제유형','세부난이도','입력방식','결과','오답수','인식실패','구분불가','풀이시간(초)'].map(esc).join(','));
   for(const row of data.localRecentLog){
-   lines.push([new Date(row.at).toISOString(),row.v?'V'+row.v:'미기록',row.mode==='solo'?'1인':'협동',SUBJECT_NAMES[row.s]||row.s,row.label,row.l===1?'쉬움':'기본',studyInputLabel(row.h),row.solved?'정답':row.autoSkip?'3회오답스킵':row.skipped?'넘기기':'미완료',row.w,(row.ms/1000).toFixed(2)].map(esc).join(','));
+   lines.push([new Date(row.at).toISOString(),row.v?'V'+row.v:'미기록',row.mode==='solo'?'1인':'협동',SUBJECT_NAMES[row.s]||row.s,row.label,row.st||(row.l===1?'쉬움':'기본'),studyInputLabel(row.h),row.solved?'정답':row.autoSkip?'3회오답스킵':row.skipped?'넘기기':'미완료',row.w,row.re||0,row.eu||0,(row.ms/1000).toFixed(2)].map(esc).join(','));
   }
  }
  return '\uFEFF'+lines.join('\n');
@@ -624,28 +1369,31 @@ function studyCsv(role){
 function raidQuestionSpeech(q,useHand,useTrace=false){
  if(useTrace)return {text:'회색 글자를 천천히 따라 써 보세요.',lang:'ko-KR'};
  let text=q.prompt||q.listen,lang=q.prompt?'ko-KR':q.lang||'ko-KR';
- if(q.typeKey==='english:next'){text=useHand?'다음 알파벳을 소문자로 써 보세요.':'다음 알파벳을 찾아요.';lang='ko-KR'}
+ if(q.typeKey==='english:next'){if(q.title.includes('앞'))text=useHand?'앞 알파벳을 소문자로 써 보세요.':'빈칸에 들어갈 앞 알파벳을 찾아요.';else text=useHand?'다음 알파벳을 소문자로 써 보세요.':'다음 알파벳을 찾아요.';lang='ko-KR'}
  if(q.typeKey==='english:match'){text=useHand?'대문자와 같은 소문자를 써 보세요.':'대문자와 같은 소문자를 찾아요.';lang='ko-KR'}
  if(q.typeKey==='english:case'){text='보이는 글자가 대문자인지 소문자인지 골라요.';lang='ko-KR'}
  if(q.typeKey==='english:wordChoice'){text='그림에 알맞은 영어 단어를 골라요.';lang='ko-KR'}
- if(q.typeKey==='math:clock'){text=useHand?'시계를 보고 몇 시인지 숫자로 써 보세요.':'시계가 몇 시인지 골라요.';lang='ko-KR'}
- if(q.choiceOnly)return {text,lang};
+ if(q.typeKey==='math:clock'){text=useHand&&!q.clockMinute?'시계를 보고 몇 시인지 숫자로 써 보세요.':'시계가 몇 시인지 골라요.';lang='ko-KR'}
+ if(q.typeKey==='english:word'&&!q.prompt){return {text:q.listen||q.word||'',lang:'en-US'}}
+ if(q.choiceOnly)return {text:text||q.title||'알맞은 답을 골라요.',lang};
  if(useHand)switch(inferTypeKey(q)){
   case 'math:count':text='동그라미가 몇 개인지 세고 숫자를 써 보세요.';break;
   case 'math:compare':text=q.title.includes('작은')?'두 수 중에서 더 작은 숫자를 써 보세요.':'두 수 중에서 더 큰 숫자를 써 보세요.';break;
+  case 'math:order':text='빈칸에 알맞은 숫자를 써 보세요.';break;
   case 'math:seq':text='숫자 규칙을 보고 빈칸에 알맞은 숫자를 써 보세요.';break;
   case 'math:mul':text=q.title==='묶어 세기'?'묶음을 보고 모두 몇 개인지 숫자를 써 보세요.':'곱셈을 계산해서 알맞은 숫자를 써 보세요.';break;
   case 'math:picture':text=q.title.includes('빼기')?'그림을 빼고 남은 수를 써 보세요.':'그림을 더하고 모두 몇 개인지 써 보세요.';break;
+  case 'math:wordProblem':text=(q.visual||'')+' 알맞은 숫자를 써 보세요.';break;
   case 'math:calc':case 'math:blank':text='빈칸에 알맞은 숫자를 써 보세요.';break;
   case 'english:match':text='대문자와 같은 소문자를 써 보세요.';break;
-  case 'english:next':text='다음 알파벳을 소문자로 써 보세요.';break;
+  case 'english:next':text=q.title.includes('앞')?'앞 알파벳을 소문자로 써 보세요.':'다음 알파벳을 소문자로 써 보세요.';break;
   case 'english:easyWord':text='그림과 뜻을 보고 영어 단어를 한 글자씩 써 보세요.';break;
   case 'hangul:jamo':text=q.word+'. 빈칸에 맞는 글자를 써 보세요. '+q.word+'.';break;
   case 'hangul:emoji':text=q.task?(q.word+'. 그림을 보고 빈칸에 맞는 글자를 써 보세요.'):'그림을 보고 알맞은 단어를 써 보세요.';break;
   case 'hangul:easyWord':text='그림을 보고 쉬운 한글 단어를 한 글자씩 써 보세요.';break;
   case 'hangul:initial':text=q.sizes?'초성 힌트를 보고 알맞은 단어를 써 보세요.':(q.word+'. 첫 번째 자음을 써 보세요.');break;
  }
- return {text,lang}
+ return {text:text||q.title||'문제를 풀어 보세요.',lang}
 }
 function maybeAutoSpeak(role){
  if(!battle||battle.phase!=='battle')return;
@@ -682,7 +1430,7 @@ function say(text,lang='ko-KR',role=null,q=null){
  }catch{if(raidSpeech)releaseRaidSpeech(raidSpeech);return false}
 }
 let ac;
-function sound(kind){try{ac||=new (window.AudioContext||window.webkitAudioContext)();ac.resume();const o=ac.createOscillator(),g=ac.createGain();o.connect(g);g.connect(ac.destination);const t=ac.currentTime;o.type=kind==='special'?'triangle':'sine';o.frequency.setValueAtTime(kind==='special'?240:420,t);o.frequency.exponentialRampToValueAtTime(kind==='special'?880:180,t+.18);g.gain.setValueAtTime(.06,t);g.gain.exponentialRampToValueAtTime(.001,t+.28);o.start(t);o.stop(t+.3)}catch{}}
+function sound(kind){try{ac||=new (window.AudioContext||window.webkitAudioContext)();ac.resume();const t=ac.currentTime;if(kind==='vault'){const notes=[392,523.25,659.25,783.99,1046.5,1318.5];notes.forEach((f,i)=>{const o=ac.createOscillator(),g=ac.createGain();o.connect(g);g.connect(ac.destination);o.type=i>=4?'triangle':'sine';const at=t+i*0.13;o.frequency.setValueAtTime(f,at);o.frequency.exponentialRampToValueAtTime(f*1.03,at+0.28);g.gain.setValueAtTime(.07,at);g.gain.exponentialRampToValueAtTime(.001,at+0.36);o.start(at);o.stop(at+0.38)});return}const o=ac.createOscillator(),g=ac.createGain();o.connect(g);g.connect(ac.destination);o.type=kind==='special'?'triangle':'sine';o.frequency.setValueAtTime(kind==='special'?240:420,t);o.frequency.exponentialRampToValueAtTime(kind==='special'?880:180,t+.18);g.gain.setValueAtTime(.06,t);g.gain.exponentialRampToValueAtTime(.001,t+.28);o.start(t);o.stop(t+.3)}catch{}}
 function tap(text,fn,cls=''){const b=$r('button',cls,text);b.type='button';const pointers=new Map();b.addEventListener('pointerdown',e=>{pointers.set(e.pointerId,[e.clientX,e.clientY])});b.addEventListener('pointercancel',e=>pointers.delete(e.pointerId));b.addEventListener('lostpointercapture',e=>pointers.delete(e.pointerId));b.addEventListener('pointerup',e=>{const start=pointers.get(e.pointerId);pointers.delete(e.pointerId);if(b.disabled||start&&Math.hypot(e.clientX-start[0],e.clientY-start[1])>14)return;e.preventDefault();fn()});b.addEventListener('click',e=>{if(e.detail===0&&!b.disabled)fn()});return b}
 let root=null,session=0,battle=null,selected={},busy=false,previewBoss=null,bossOptions=[],previewBusy=false,previewError='',raidSelecting=false,ready={},rosterScroll={},paneState={dohu:{view:'trainer'},minhu:{view:'trainer'}},paneScroll={},attackTimer=0,traitObserver=null,oldViewport=null,settingsBack=null;
 function resetPaneState(){paneState={dohu:{view:'trainer'},minhu:{view:'trainer'}};paneScroll={}}
@@ -810,7 +1558,7 @@ function trainerCard(role,inSplitPane=false){
  nameRow.append($r('strong','raidTrainerName',NAMES[role]),$r('span','raidLevelPill','Lv.'+p.level));
  const xpBar=$r('div','raidMeter raidTrainerXpBar'),xpFill=$r('div');xpFill.style.width=(100*xpPart/p.xpNeeded)+'%';xpBar.append(xpFill);
  const stats=$r('div','raidTrainerStats');
- stats.append($r('span','raidStatChip','🐾 '+p.roster.length+'종 · '+total+'마리'),$r('span','raidStatChip raidStatItem','✨ 행운 결정 '+p.items+'개'));
+ stats.append($r('span','raidStatChip','🐾 '+p.roster.length+'종 · '+total+'마리'),$r('span','raidStatChip raidStatItem','✨ 행운 결정 '+p.items+'개'),$r('span','raidStatChip raidStatKey','🗝️ 열쇠 '+(p.keys||0)+'개'));
  meta.append(nameRow,xpBar,$r('small','raidTrainerXpText','경험치 '+xpPart+'/'+p.xpNeeded+' · 레이드 '+p.wins+'승'),stats);
  top.append(avatarBtn,meta);
  card.append(top);
@@ -986,6 +1734,88 @@ function renderSplitPane(role){
  const savedTop=paneScroll[role+':'+st.view];
  if(savedTop){body.scrollTop=savedTop;const inner=body.querySelector('.raidUnifiedList');if(inner)inner.scrollTop=savedTop}
 }
+const SECRET_ROOM_BOSS_IDS=[150,151,249,250,384,483,484,487,493,643,644,716,717,791,792,800,888,889,890,1007,1008,1024];
+async function loadSecretRoomBoss(){
+ const owned=new Set([...profile('dohu').roster,...profile('minhu').roster].map(m=>m.id));
+ const fresh=shuffled(SECRET_ROOM_BOSS_IDS.filter(id=>!owned.has(id))),rest=shuffled(SECRET_ROOM_BOSS_IDS.filter(id=>owned.has(id)));
+ for(const id of [...fresh,...rest].slice(0,18)){
+  try{
+   const sp=await get('pokemon-species/'+id),p=await get(sp.varieties.find(v=>v.is_default).pokemon.url);
+   const boss=buildBoss(sp,p,'cooperative');
+   if(!boss)continue;
+   if(typeof getCatchEvolutionDepth==='function')boss.evolutionDepth=await getCatchEvolutionDepth(sp);
+   boss.secretRoom=true;boss.stars=3;boss.tries=6;boss.requiredLevel=1;boss.rarity='비밀 전설';
+   return boss;
+  }catch{}
+ }
+ throw Error('비밀 전설 포켓몬 정보를 불러오지 못했어요. 열쇠는 사용하지 않았어요.');
+}
+function playSecretRoomEntrance(boss,onDone){
+ if(!root){onDone();return}
+ const overlay=$r('div','raidSecretPortal');overlay.dataset.secretPortal='opening';
+ const nebula=$r('div','raidVaultNebula');
+ for(let i=0;i<18;i++){const st=$r('span','raidVaultStar');st.style.setProperty('--sx',(5+((i*37)%90))+'%');st.style.setProperty('--sy',(6+((i*29)%86))+'%');st.style.setProperty('--sd',(i*0.14)+'s');nebula.append(st)}
+ const doorL=$r('div','raidVaultDoor raidVaultDoorLeft'),doorR=$r('div','raidVaultDoor raidVaultDoorRight');
+ const lock=$r('div','raidVaultLock');lock.append($r('div','raidVaultLockRing'),$r('span','raidVaultLockIcon','🔒'));
+ const keysLayer=$r('div','raidVaultKeysLayer');
+ for(let i=0;i<SECRET_ROOM_KEY_COST;i++){
+  const k=$r('span','raidFlyingKey','🗝️'),ang=(i/SECRET_ROOM_KEY_COST)*Math.PI*2;
+  k.style.setProperty('--kx',Math.round(Math.cos(ang)*175)+'px');
+  k.style.setProperty('--ky',Math.round(Math.sin(ang)*145)+'px');
+  k.style.setProperty('--kd',(i*0.09)+'s');
+  keysLayer.append(k);
+ }
+ const burst=$r('div','raidVaultBurst');
+ const reveal=$r('div','raidVaultReveal');
+ reveal.append($r('span','raidSecretTag','✨ 비밀 전설의 방 개방 ✨'),art(boss),$r('h2','',boss.name+' 등장!'),$r('p','','두 명이 힘을 합쳐 +1~2단계 도전을 이겨 내요!'));
+ const skipBtn=button('⚔ 바로 입장하기',()=>{finish()},'raidPrimary raidVaultSkip');
+ overlay.append(nebula,doorL,doorR,lock,keysLayer,burst,reveal,skipBtn);
+ root.append(overlay);
+ sound('vault');
+ let done=false;
+ const t1=setTimeout(()=>{if(overlay.isConnected)overlay.classList.add('phaseOpen')},1050);
+ const t2=setTimeout(()=>{if(overlay.isConnected)overlay.classList.add('phaseReveal')},1650);
+ const t3=setTimeout(()=>finish(),3400);
+ function finish(){
+  if(done)return;done=true;clearTimeout(t1);clearTimeout(t2);clearTimeout(t3);
+  if(overlay.isConnected)overlay.remove();
+  onDone();
+ }
+}
+async function openSecretRoom(){
+ if(busy)return;
+ if(raidMode()!=='cooperative'||deviceMode()!=='shared'){alert('비밀 전설의 방은 공용 태블릿(2인 협동)에서만 열 수 있어요!');return}
+ if(teamKeys()<SECRET_ROOM_KEY_COST){alert('열쇠를 '+(SECRET_ROOM_KEY_COST-teamKeys())+'개 더 모아야 비밀 전설의 방을 열 수 있어요!');return}
+ busy=true;const ticket=++session;
+ try{
+  const boss=await loadSecretRoomBoss();
+  if(!root||session!==ticket){busy=false;return}
+  const roomId='sr-'+uid();
+  const spent=spendTeamKeys(SECRET_ROOM_KEY_COST,roomId);
+  if(!spent){busy=false;alert('열쇠가 부족해요.');return}
+  boss.secretRoomId=roomId;
+  previewBoss=boss;raidSelecting=true;selected={};ready={};rosterScroll={};
+  playSecretRoomEntrance(boss,()=>{busy=false;if(root&&session===ticket)renderLobby()});
+ }catch(e){
+  busy=false;
+  alert(e.message||'비밀 전설의 방을 열지 못했어요.');
+ }
+}
+function secretRoomVaultCard(){
+ const total=teamKeys(),dk=keysFor('dohu'),mk=keysFor('minhu'),shared=deviceMode()==='shared';
+ const pct=Math.min(100,Math.round((total/SECRET_ROOM_KEY_COST)*100)),canOpen=shared&&total>=SECRET_ROOM_KEY_COST;
+ const card=$r('div','raidSecretVaultCard'+(canOpen?' ready':''));card.dataset.secretVault='1';
+ const head=$r('div','raidSecretVaultHead');
+ head.append($r('strong','','🗝️ 비밀 전설의 방'),$r('span','raidSecretKeyCount',total+' / '+SECRET_ROOM_KEY_COST+'개'));
+ const bar=$r('div','raidMeter raidSecretKeyBar'),fill=$r('div');fill.style.width=pct+'%';bar.append(fill);
+ const desc=shared?
+  (canOpen?'열쇠 10개가 모였어요! 문을 열면 초희귀 전설 포켓몬과 +1~2단계 협동 도전이 시작돼요!':'포켓몬을 잡다 보면 열쇠가 나와요. 도후 '+dk+'개 + 민후 '+mk+'개 · '+(SECRET_ROOM_KEY_COST-total)+'개 더 모아요!'):
+  '현재 함께 모은 열쇠 '+total+'개 (도후 '+dk+' · 민후 '+mk+') · 10개를 모으면 공용 태블릿(2인 협동)에서 비밀 전설의 방을 열 수 있어요!';
+ const btn=button(canOpen?'✨ 열쇠 10개로 비밀의 방 열기!':(shared?'🔒 열쇠 '+total+'/'+SECRET_ROOM_KEY_COST:'🔒 2인 협동 전용'),openSecretRoom,'raidSecretOpenBtn'+(canOpen?' raidPrimary':''));
+ btn.disabled=!canOpen||busy;btn.dataset.openSecretRoom='1';
+ card.append(head,bar,$r('small','',desc),btn);
+ return card;
+}
 function renderRaidMenu(){
  const shared=deviceMode()==='shared';
  const body=shell('협동 레이드',()=>requestSettings(renderLobby));
@@ -995,7 +1825,7 @@ function renderRaidMenu(){
  const head=$r('div','raidEntryHead');
  head.append($r('h1','','⚔ '+raidTitle()),$r('p','',shared?'각자 화면에서 꾸미기·포켓몬 보기·상자 열기를 동시에 할 수 있어요!':'내 포켓몬을 키우며 혼자 도전해요.'));
  const roles=raidRoles(),trainers=$r('div','raidTrainerGrid'+(roles.length===1?' raidTrainerGridSolo':' raidSplitGrid'));
- intro.append(head,trainers,button('레이드 시작',beginRaidSelection,'raidPrimary raidEntryStart'));
+ intro.append(head,trainers,secretRoomVaultCard(),button('레이드 시작',beginRaidSelection,'raidPrimary raidEntryStart'));
  body.append(intro);
  const controls=$r('div','raidLobbyControls');
  controls.append(button('통합 포획 목록',()=>renderCollection(null,renderRaidMenu)));
@@ -1008,9 +1838,18 @@ function renderRaidMenu(){
  }
 }
 function bossStars(tier,mode=raidMode()){if(mode==='solo')return tier==='ordinary'?1:tier==='strong'?2:3;return tier==='ordinary'||tier==='strong'?1:tier==='elite'||tier==='legendary'?2:3}
+function perceivedBossStars(boss,mode=boss?.mode||raidMode(),modeBal=effectiveRaidBalance(mode)){
+ if(boss?.secretRoom)return 3;
+ const base=boss?.stars||bossStars(boss?.tier||'ordinary',mode);
+ if(!modeBal)return base;
+ const score=(modeBal.bossHpScale-1)*1.4+(modeBal.bossAttackScale-1)*1.1-(modeBal.counterScale-1)*0.9-(modeBal.playerAttackScale-1)*1.2;
+ if(score>=0.45)return Math.min(3,base+1);
+ if(score<=-0.45)return Math.max(1,base-1);
+ return base;
+}
 function starLabel(stars){return '★'.repeat(stars)+' '+(stars===1?'쉬움':stars===2?'보통':'어려움')}
 function bossRarityTag(tier){return tier==='mythical'?'🌟 환상':tier==='legendary'?'✨ 전설':''}
-function renderBossBoard(){if(!root)return;const body=shell('레이드 보스 선택');body.classList.add('raidRaidLobby','raidBossBoard');const level=teamLevel(),next=Object.values(raidTiers()).find(t=>t.level>level),cScale=counterScaleFor(raidRoles());body.append(button('↩ 캐릭터 화면',()=>{resetRaidSelection();renderLobby()},'raidBackToTrainer'),$r('p','raidUnlockText',raidRoles().map(r=>NAMES[r]+' Lv.'+profile(r).level).join(' · ')+(raidMode()==='cooperative'?' · 팀 Lv.'+level:'')+(next?' · '+next.label+' 해금 Lv.'+next.level:' · 모든 등급 도전 가능')));if(!bossOptions.length){body.append($r('h2','',''+(previewError||'도전할 보스 3마리를 찾는 중…')));if(previewError)body.append(button('다시 불러오기',()=>{previewError='';renderBossBoard()},'raidPrimary'));else ensureBossOptions()}else{const grid=$r('div','raidBossChoiceGrid');for(const boss of bossOptions){const card=$r('div','raidBossChoice'),stars=boss.stars||bossStars(boss.tier),rare=bossRarityTag(boss.tier);card.dataset.tier=boss.tier;card.dataset.stars=String(stars);const topRow=$r('div','raidBossCardBadges');topRow.append($r('strong','raidBossStars',starLabel(stars)));if(rare)topRow.append($r('span','raidBossRareTag',rare));card.append(topRow,$r('small','raidBossUnlock','해금 Lv.'+boss.requiredLevel),art(boss),$r('h2','',boss.name),$r('p','','타입 '+boss.types.map(t=>types[t]||t).join(' · ')),$r('small','','기본 체력 '+boss.hp+' · 반격 '+Math.round(boss.interval*cScale/100)/10+'초'));const pickBoss=button(canChallenge(boss)?'도전하기':'레벨 부족',()=>{if(!canChallenge(boss))return;previewBoss=boss;selected={};ready={};rosterScroll={};renderLobby()},'raidPrimary');pickBoss.disabled=!canChallenge(boss);card.append(pickBoss);grid.append(card)}body.append(grid)}root.append(body)}
+function renderBossBoard(){if(!root)return;const body=shell('레이드 보스 선택');body.classList.add('raidRaidLobby','raidBossBoard');const mode=raidMode(),modeBal=effectiveRaidBalance(mode),level=teamLevel(),next=Object.values(raidTiers(mode)).find(t=>t.level>level),cScale=counterScaleFor(raidRoles())*modeBal.counterScale;body.append(button('↩ 캐릭터 화면',()=>{resetRaidSelection();renderLobby()},'raidBackToTrainer'),$r('p','raidUnlockText',raidRoles().map(r=>NAMES[r]+' Lv.'+profile(r).level).join(' · ')+(mode==='cooperative'?' · 팀 Lv.'+level:' · 1인 레이드(전설·환상은 2인 협동 전용)')+(next?' · '+next.label+' 해금 Lv.'+next.level:' · 현재 모드 모든 등급 도전 가능')),secretRoomVaultCard());if(!bossOptions.length){body.append($r('h2','',''+(previewError||'도전할 보스 3마리를 찾는 중…')));if(previewError)body.append(button('다시 불러오기',()=>{previewError='';renderBossBoard()},'raidPrimary'));else ensureBossOptions()}else{const grid=$r('div','raidBossChoiceGrid');for(const boss of bossOptions){const card=$r('div','raidBossChoice'),stars=perceivedBossStars(boss,mode,modeBal),rare=bossRarityTag(boss.tier);card.dataset.tier=boss.tier;card.dataset.stars=String(stars);const topRow=$r('div','raidBossCardBadges');topRow.append($r('strong','raidBossStars',starLabel(stars)));if(rare)topRow.append($r('span','raidBossRareTag',rare));card.append(topRow,$r('small','raidBossUnlock','해금 Lv.'+boss.requiredLevel),art(boss),$r('h2','',boss.name),$r('p','','타입 '+boss.types.map(t=>types[t]||t).join(' · ')),$r('small','','기본 체력 '+Math.round(boss.hp*modeBal.bossHpScale)+' · 반격 '+Math.round(boss.interval*cScale/100)/10+'초'));const pickBoss=button(canChallenge(boss)?'도전하기':'레벨 부족',()=>{if(!canChallenge(boss))return;previewBoss=boss;selected={};ready={};rosterScroll={};renderLobby()},'raidPrimary');pickBoss.disabled=!canChallenge(boss);card.append(pickBoss);grid.append(card)}body.append(grid)}root.append(body)}
 function selectedParty(role){const cur=selected[role];if(Array.isArray(cur))return cur;return cur?[cur]:[]}
 function togglePartyMon(role,mon){
  const list=selectedParty(role).filter(x=>!x.practice),idx=list.findIndex(x=>x.id===mon.id);
@@ -1019,7 +1858,7 @@ function togglePartyMon(role,mon){
  else{list.shift();list.push(mon)}
  selected[role]=list;ready[role]=false;renderLobby();
 }
-function renderLobby(){if(!root)return;if(!raidSelecting){renderRaidMenu();return}if(!previewBoss){renderBossBoard();return}for(const el of root.querySelectorAll?.('.raidRosterList[data-roster-role]')||[])rosterScroll[el.dataset.rosterRole]=el.scrollTop||0;const body=shell('출전 포켓몬 선택');body.classList.add('raidRaidLobby');const hero=$r('div','raidBossPreview'),cScale=counterScaleFor(raidRoles()),stars=previewBoss.stars||bossStars(previewBoss.tier),rare=bossRarityTag(previewBoss.tier);if(previewBoss){const info=$r('div','');info.append($r('h2','',previewBoss.name+' · '+starLabel(stars)+(rare?' · '+rare:'')),$r('p','','타입 '+previewBoss.types.map(t=>types[t]||t).join(' · ')),$r('p','','추천 공격 타입: '+recommendedTypes(previewBoss.types)),$r('small','','첫 반격 '+Math.round(previewBoss.first*cScale/100)/10+'초 · 이후 '+Math.round(previewBoss.interval*cScale/100)/10+'초'));hero.append(art(previewBoss),info)}else{hero.append($r('p','',previewError||'레이드 보스를 찾는 중…'));if(previewError)hero.append(button('다시 불러오기',()=>{previewError="";renderLobby()}));else ensureBossOptions()}body.append(hero);if(!previewBoss){root.append(body);return}const controls=$r('div','raidLobbyControls');controls.append(button('↩ 캐릭터 화면',()=>{resetRaidSelection();renderLobby()}),button('↩ 보스 선택',()=>{previewBoss=null;selected={};ready={};rosterScroll={};renderLobby()}),button('통합 포획 목록',()=>renderCollection(null)),button('보유 몬스터 새로고침',async()=>{await Promise.all(raidRoles().map(sync));if(root&&!battle)renderLobby()}));body.append(controls);const grid=$r('div','raidRosterGrid');
+function renderLobby(){if(!root)return;if(!raidSelecting){renderRaidMenu();return}if(!previewBoss){renderBossBoard();return}for(const el of root.querySelectorAll?.('.raidRosterList[data-roster-role]')||[])rosterScroll[el.dataset.rosterRole]=el.scrollTop||0;const body=shell('출전 포켓몬 선택');body.classList.add('raidRaidLobby');if(previewBoss.secretRoom)body.classList.add('raidSecretRoomTheme');const mode=raidMode(),modeBal=effectiveRaidBalance(mode),hero=$r('div','raidBossPreview'+(previewBoss.secretRoom?' raidSecretPreview':'')),cScale=counterScaleFor(raidRoles())*modeBal.counterScale,stars=perceivedBossStars(previewBoss,mode,modeBal),rare=previewBoss.secretRoom?'🗝️ 비밀 전설의 방':bossRarityTag(previewBoss.tier);if(previewBoss){const info=$r('div','');info.append($r('h2','',previewBoss.name+' · '+starLabel(stars)+(rare?' · '+rare:'')),$r('p','','타입 '+previewBoss.types.map(t=>types[t]||t).join(' · ')),$r('p','','추천 공격 타입: '+recommendedTypes(previewBoss.types)),$r('small','',(previewBoss.secretRoom?'✨ +1~2단계 도전 문제 · 각자 최소 4문제 협동 · 포획 6회 · ':'')+'첫 반격 '+Math.round(previewBoss.first*cScale/100)/10+'초 · 이후 '+Math.round(previewBoss.interval*cScale/100)/10+'초'));hero.append(art(previewBoss),info)}else{hero.append($r('p','',previewError||'레이드 보스를 찾는 중…'));if(previewError)hero.append(button('다시 불러오기',()=>{previewError="";renderLobby()}));else ensureBossOptions()}body.append(hero);if(!previewBoss){root.append(body);return}const controls=$r('div','raidLobbyControls');controls.append(button('↩ 캐릭터 화면',()=>{resetRaidSelection();renderLobby()}),button('↩ 보스 선택',()=>{previewBoss=null;selected={};ready={};rosterScroll={};renderLobby()}),button('통합 포획 목록',()=>renderCollection(null)),button('보유 몬스터 새로고침',async()=>{await Promise.all(raidRoles().map(sync));if(root&&!battle)renderLobby()}));body.append(controls);const grid=$r('div','raidRosterGrid');
  for(const role of raidRoles()){const p=profile(role),aScale=roleTuning(role).attackScale,card=$r('div','raidRoster'),party=selectedParty(role);card.append($r('h2','',NAMES[role]+' · Lv.'+p.level+' ('+party.length+'/'+Math.min(3,Math.max(1,p.roster.length))+'마리)'),$r('p','','경험치 '+p.xpPart+'/'+p.xpNeeded+' · 기본 공격력 '+raidAttackPower(p.level,0,1,1,aScale)+' · '+p.wins+'승'));const status=$r('small','',syncState[role]);status.dataset.raidSync=role;card.append(status);const list=$r('div','raidRosterList');list.dataset.rosterRole=role;if(!p.roster.length){list.append($r('p','','잡은 포켓몬이 없어요. 연습 파트너로 시작할 수 있어요.'))}
  for(const m of [...p.roster].sort((a,b)=>b.monLevel-a.monLevel||a.id-b.id)){
   const order=party.findIndex(x=>x.id===m.id)+1;
@@ -1114,10 +1953,30 @@ function renderParentGate(){if(!root)return;const body=shell('부모 확인');bo
 
 async function accountRequest(action,body){const r=await fetch(URL+'/v3/account/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});let data={};try{data=await r.json()}catch{}if(r.status===404)throw Error('Cloudflare 로그인 서버 업데이트가 필요해요.');if(!r.ok)throw Error(data.error||'로그인 연결 오류 '+r.status);return data}
 function accountPanel(role,card){const cfg=settings(),existing=cfg.accounts?.[role];if(existing){const connected=$r('div','raidConnectedAccount');connected.append($r('strong','','✓ '+existing),$r('small','','계정 연결됨 · 자동 동기화'));card.append(connected);return}const form=$r('div','raidAccountForm');form.append($r('strong','',existing?'로그인: '+existing:'아이디 · 6자리 코드'));const id=$r('input');id.placeholder='가족 전용 아이디 (영문·숫자)';id.autocomplete='username';id.maxLength=40;id.value=existing||'';const pin=$r('input');pin.type='password';pin.inputMode='numeric';pin.autocomplete='current-password';pin.maxLength=6;pin.placeholder='숫자 6자리 코드';const out=$r('p','raidAccountStatus','');const login=button('로그인',()=>run(false),'raidPrimary'),register=button('처음 등록',()=>run(true));async function run(create){try{login.disabled=register.disabled=true;const username=id.value.trim().toLowerCase(),code=pin.value.trim();if(!/^[a-z0-9][a-z0-9_-]{3,39}$/.test(username)||!/^\d{6}$/.test(code))throw Error('아이디는 영문·숫자 4자 이상, 코드는 숫자 6자리로 입력하세요.');const current=settings();if(current.accounts?.[role]&&current.accounts[role]!==username)throw Error('기존 계정 보호를 위해 다른 아이디로 변경할 수 없어요.');if(ROLES.some(r=>r!==role&&current.accounts?.[r]===username))throw Error('두 아이의 아이디는 달라야 해요.');if(create&&current.accounts?.[role])throw Error('이미 등록한 계정이에요. 로그인으로 연결하세요.');if(create&&!confirm('이 기기의 '+NAMES[role]+' 기록을 새 계정에 연결할까요? 기존 포획 기록은 삭제되지 않아요.'))return;if(create&&deviceMode()!=='shared'&&!ROLES.some(importedHere)&&legacyItems().length&&confirm('기존 공용 포획 기록이 '+NAMES[role]+'의 기록이라면 가져올까요?'))importExisting(role);let legacy=codeText(settings().codes[role]);if(create&&!validCode(legacy)){legacy=codeText(generateCode());linkCode(role,legacy)}out.textContent='연결 중…';const result=await accountRequest(create?'register':'login',{username,pin:code,role,...(create?{code:legacy}:{})});if(!validCode(result.code)||result.role!==role)throw Error('다른 아이의 계정이거나 잘못된 응답이에요.');const now=settings();if(now.codes[role]&&codeText(now.codes[role])!==result.code){if(now.accounts?.[role])throw Error('기존 계정 기록과 연결이 달라요. 기록 보호를 위해 중단했어요.');if(!confirm('이 기기의 기존 '+NAMES[role]+' 기록을 로그인한 계정과 병합할까요? 기존 기록은 지우지 않아요.'))return;clearTimeout(syncTimers[role]);if(syncBusy[role])await syncBusy[role];clearTimeout(syncTimers[role]);delete syncAgain[role];delete syncMetaCache[role]}if(ROLES.some(r=>r!==role&&codeText(now.codes[r])===result.code))throw Error('두 아이의 기록을 하나의 계정에 연결할 수 없어요.');now.codes[role]=result.code;now.accounts={...now.accounts,[role]:username};if(now.deviceMode!=='shared'&&now.active!=='parent')now.active=role;saveSettings(now);applyDeviceMode();pin.value='';await sync(role);if(root)renderSettings()}catch(e){out.textContent=e.message}finally{login.disabled=register.disabled=false}}form.append(id,pin,login,register,out);card.append(form)}
+function raidBalanceSaveRole(){
+ if(activeRole())return activeRole();
+ return ROLES.find(r=>validCode(codeText(settings().codes[r])))||'dohu';
+}
 function renderSettings(){if(!root||!parentUnlocked)return;const body=shell('기기 연결 · 부모 설정');const cfg=settings(),layout=$r('div','raidRosterGrid raidSettingsGrid'+(deviceMode()==='personal'?' raidSettingsPersonal':' raidSettingsShared'));const kind=$r('div','raidDeviceChoices');kind.append($r('label','','기기 종류'));const kinds=$r('div','raidModeChoice');for(const [value,label] of [['phone','스마트폰'],['tablet','일반 태블릿'],['large','대형 태블릿']]){const wrap=$r('label'),check=$r('input');check.type='radio';check.name='raidDeviceKind';check.checked=deviceKind()===value;check.onchange=()=>{const now=settings();now.deviceKind=value;if(value!=='large')now.deviceMode='personal';saveSettings(now);resetRaidSelection();applyDeviceMode();renderSettings()};wrap.append(check,document.createTextNode(label));kinds.append(wrap)}kind.append(kinds);body.append(kind);const mode=$r('div','raidModeChoice');for(const [value,label] of [['personal','개인 기기 · 1인'],['shared','공용 태블릿 · 2인']]){const wrap=$r('label'),check=$r('input');check.type='radio';check.name='raidDeviceMode';check.checked=deviceMode()===value;check.disabled=value==='shared'&&deviceKind()!=='large';check.onchange=()=>{if(value==='shared'&&deviceKind()!=='large')return;const now=settings();now.deviceMode=value;saveSettings(now);resetRaidSelection();applyDeviceMode();renderSettings()};wrap.append(check,document.createTextNode(label));mode.append(wrap)}body.append(mode);if(deviceKind()!=='large')body.append($r('small','raidSetupHint','2인 레이드는 대형 공용 태블릿에서만 이용할 수 있어요.'));const configured=(deviceMode()==='shared'||parentMode())?ROLES.every(r=>cfg.accounts?.[r]):activeRole()&&cfg.accounts?.[activeRole()];if(!configured)body.append($r('p','raidSetupHint','원래 기기에서 처음 등록하고, 다른 기기에서는 같은 아이디로 로그인하세요.'));if(deviceMode()==='personal'){const choose=$r('div','raidModeChoice');for(const r of [...ROLES,'parent']){const b=button(r==='parent'?'엄빠':NAMES[r],()=>{const now=settings();now.active=r;saveSettings(now);resetRaidSelection();applyDeviceMode();renderSettings();if(r==='parent')ROLES.forEach(scheduleSync)});b.dataset.parentUser=r;b.classList.toggle('selected',r==='parent'?parentMode():activeRole()===r);b.setAttribute('aria-pressed',String(r==='parent'?parentMode():activeRole()===r));choose.append(b)}body.append($r('label','','사용자'),choose)}
- body.append($r('small','raidSetupHint','무료 한도 절약: 새 기록은 자동 전송하고, 전체 자동 조회는 기록량에 따라 15분 이상 간격으로 진행해요. 필요하면 지금 동기화를 누르세요.'));
+ body.append($r('small','raidSetupHint','무료 한도 절약: 새 기록은 자동 전송하고, 전체 자동 조회는 기록량에 따라 15분 이상 간격으로 진행해요. 원격 변경은 진행 중인 문제를 건드리지 않고 다음 문제부터 반영돼요.'));
  if(parentMode()){const bar=$r('div','raidParentManagement');bar.append($r('strong','','두 아이 관리'),$r('small','','각 아이의 기존 계정으로 로그인하면 같은 기기에서 두 아이의 학습 통계와 포획 현황을 확인할 수 있어요.'));const refresh=button('두 아이 지금 동기화',async()=>{refresh.disabled=true;try{await Promise.all(ROLES.filter(r=>settings().codes[r]).map(sync))}finally{refresh.disabled=false;refreshSync()}},'raidPrimary');refresh.disabled=!ROLES.some(r=>cfg.codes[r]);refresh.dataset.parentSync='';bar.append(refresh);body.append(bar)}
- for(const role of ROLES){if(deviceMode()==='personal'&&activeRole()&&activeRole()!==role)continue;const card=$r('div','raidSetting');const p=profile(role);const ownedSummary=$r('p','','보유 '+p.roster.length+'종 '+p.roster.reduce((n,m)=>n+m.count,0)+'마리');ownedSummary.dataset.parentOwned=role;card.append($r('h2','',NAMES[role]+(role==='dohu'?' (6세 · 기본 Lv.2)':' (3세 · 쉬움 Lv.1)')),ownedSummary);
+ const formatPreview=(box,q)=>{
+  box.replaceChildren();
+  if(!q){box.textContent='미리 보기를 만들지 못했어요.';return}
+  box.append($r('strong','raidPreviewTitle',q.title+' ('+q.stage+')'));
+  if(q.typeKey==='math:clock'&&q.clockHour){const cw=$r('div','raidClockWrap raidPreviewSvg');cw.innerHTML=buildClockSvg(q.clockHour,q.clockMinute||0);box.append(cw)}
+  if(q.svgVisual){const sw=$r('div','raidSvgCue raidPreviewSvg');sw.innerHTML=q.svgVisual;box.append(sw)}
+  if(q.emoji)box.append($r('div','raidPreviewEmoji',q.emoji));
+  if(q.visual)box.append($r('p','raidPreviewVisual',q.visual));
+  if(q.choiceOnly&&q.keys?.length)box.append($r('small','raidPreviewOpts','선택지: '+q.keys.join(' · ')));
+  box.append($r('small','raidPreviewAns','정답: '+q.answer));
+ };
+ for(const role of ROLES){if(deviceMode()==='personal'&&activeRole()&&activeRole()!==role)continue;const card=$r('div','raidSetting');const p=profile(role),curCfg=roleConfig(role),defCfg=DEFAULT_CHILD_CONFIG[role]||DEFAULT_CHILD_CONFIG.dohu,birth=CHILD_BIRTH[role],fullAge=childFullAge(role),recStage=recommendedAgeStage(role);
+ const ownedSummary=$r('p','','보유 '+p.roster.length+'종 '+p.roster.reduce((n,m)=>n+m.count,0)+'마리');ownedSummary.dataset.parentOwned=role;
+ card.append($r('h2','',NAMES[role]+' ('+birth.year+'년 '+birth.month+'월생 · 만 '+fullAge+'세)'),ownedSummary);
+ const stageBadges=$r('div','raidStageBadgeRow');
+ stageBadges.append($r('span','raidStageBadge','권장 기본 '+recStage),$r('span','raidStageBadge raidStageBadgeActive','현재 적용 '+curCfg.stage+(curCfg.hasExplicitStage?' (부모 지정)':' (연령 기본)')));
+ card.append(stageBadges);
  const status=$r('small','',syncState[role]);status.dataset.raidSync=role;card.append(status);
  accountPanel(role,card);
  if(cfg.codes[role])card.append(button('지금 동기화',async()=>{await sync(role);if(root)renderSettings()}));
@@ -1127,20 +1986,43 @@ function renderSettings(){if(!root||!parentUnlocked)return;const body=shell('기
  recovery.append(button('기존 기록·백업 열기',()=>{close();openLegacyBackupSettings()}));
  const oldPair=$r('details','raidAdvanced');oldPair.append($r('summary','','이전 기기 연결'));pairingPanel(role,oldPair);recovery.append(oldPair);
  const advanced=$r('details','raidAdvanced'),summary=$r('summary','','이전 연결 코드');advanced.append(summary);const field=$r('input');field.type='password';field.autocomplete='off';field.placeholder='기존 연결 코드';field.value=cfg.codes[role]||'';advanced.append(field,button('표시/숨기기',()=>{field.type=field.type==='password'?'text':'password'}),button('기존 코드로 복구',async()=>{try{linkCode(role,field.value);await sync(role);if(root)renderSettings()}catch(e){alert(e.message)}}));recovery.append(advanced);card.append(recovery);
- const curCfg=roleConfig(role),defCfg=DEFAULT_CHILD_CONFIG[role]||DEFAULT_CHILD_CONFIG.dohu;
- const subject=$r('select'),level=$r('select');for(const [v,t] of [['mixed','한글·수학·영어·사고력 섞기'],['hangul','한글'],['math','수학'],['english','영어'],['logic','사고력']]){const op=$r('option','',t);op.value=v;subject.append(op)}for(const [v,t] of [['1','쉬움 (Lv.1)'],['2','기본 (Lv.2)']]){const op=$r('option','',t);op.value=v;level.append(op)}subject.dataset.configSubject=role;level.dataset.configLevel=role;subject.value=curCfg.subject;level.value=String(curCfg.level);
+
+ const subject=$r('select'),stageSel=$r('select');
+ for(const [v,t] of [['mixed','전 영역 섞기 (5영역)'],...Object.entries(SUBJECT_NAMES)]){const op=$r('option','',t);op.value=v;subject.append(op)}
+ for(const s of CURRICULUM_STAGES){const op=$r('option','',s.label+(s.id===recStage?' (나이 권장)':''));op.value=s.id;stageSel.append(op)}
+ subject.dataset.configSubject=role;stageSel.dataset.configStage=role;subject.value=curCfg.subject;stageSel.value=curCfg.stage;
  const handSel=$r('select'),traceSel=$r('select'),cSel=$r('select'),aSel=$r('select');
  handSel.dataset.configHand=role;traceSel.dataset.configTrace=role;cSel.dataset.configCounter=role;aSel.dataset.configAttack=role;
  for(const v of [0,10,15,20,25,30,35,40,50,65,80,100]){const op=$r('option','',v+'%'+(v===defCfg.handRatio?' (기본)':''));op.value=String(v);handSel.append(op)}
  for(const v of [0,10,15,20,25,30,40,50,65,80,100]){const op=$r('option','',v+'%'+(v===defCfg.traceRatio?' (기본)':''));op.value=String(v);traceSel.append(op)}
- for(const v of [0.7,0.8,0.9,1,1.1,1.2,1.3,1.4,1.5,1.6]){const op=$r('option','',Math.round(v*100)+'%'+(v===defCfg.counterScale?' (기본)':''));op.value=String(v);cSel.append(op)}
- for(const v of [0.7,0.8,0.85,0.9,1,1.1,1.2,1.3,1.4,1.5]){const op=$r('option','',Math.round(v*100)+'%'+(v===defCfg.attackScale?' (기본)':''));op.value=String(v);aSel.append(op)}
+ for(const v of [0.7,0.8,0.9,1,1.1,1.2,1.3,1.4,1.5,1.6,1.8]){const op=$r('option','',Math.round(v*100)+'%'+(v===defCfg.counterScale?' (기본)':''));op.value=String(v);cSel.append(op)}
+ for(const v of [0.7,0.8,0.85,0.9,1,1.1,1.2,1.3,1.4,1.5,1.6]){const op=$r('option','',Math.round(v*100)+'%'+(v===defCfg.attackScale?' (기본)':''));op.value=String(v);aSel.append(op)}
  handSel.value=String(curCfg.handRatio);traceSel.value=String(curCfg.traceRatio);cSel.value=String(curCfg.counterScale);aSel.value=String(curCfg.attackScale);
  const update=patch=>{try{setRoleConfig(role,patch)}catch(e){alert(e.message);refreshSync()}};
- subject.onchange=()=>update({subject:subject.value});level.onchange=()=>update({level:Number(level.value)});
+ subject.onchange=()=>update({subject:subject.value});
+ stageSel.onchange=()=>{update({stage:stageSel.value,level:stageToLegacyLevel(stageSel.value)});if(root&&parentUnlocked)renderSettings()};
  handSel.onchange=()=>update({handRatio:Number(handSel.value)});traceSel.onchange=()=>update({traceRatio:Number(traceSel.value)});
  cSel.onchange=()=>update({counterScale:Number(cSel.value)});aSel.onchange=()=>update({attackScale:Number(aSel.value)});
- const shareDifficulty=button('현재 과목·난이도 모든 기기에 적용',()=>update({subject:subject.value,level:Number(level.value),handRatio:Number(handSel.value),traceRatio:Number(traceSel.value),counterScale:Number(cSel.value),attackScale:Number(aSel.value)}));shareDifficulty.dataset.shareDifficulty=role;
+ const bulkRow=$r('div','raidBulkRow'),resetOvLabel=$r('label','raidTypeCheck'),resetOvChk=$r('input');
+ resetOvChk.type='checkbox';resetOvChk.dataset.bulkResetOverrides=role;
+ resetOvLabel.append(resetOvChk,$r('span','','개별 유형 난이도도 함께 초기화'));
+ const bulkApply=button('선택 단계 일괄 적용',()=>{
+  const nextStage=stageSel.value,patch={stage:nextStage,level:stageToLegacyLevel(nextStage)};
+  if(resetOvChk.checked){
+   const clearOv={};for(const k of STUDY_TYPE_KEYS)clearOv[k]={stage:null};
+   patch.typeOverrides=clearOv;
+  }
+  update(patch);if(root&&parentUnlocked)renderSettings();
+ });
+ bulkApply.dataset.bulkApplyStage=role;
+ const restoreAge=button('만 나이 권장값('+recStage+') 복원',()=>{
+  const clearOv={};for(const k of STUDY_TYPE_KEYS)clearOv[k]={stage:null};
+  update({stage:recStage,level:stageToLegacyLevel(recStage),questionTypes:defaultQuestionTypes(role,recStage),typeOverrides:clearOv});
+  if(root&&parentUnlocked)renderSettings();
+ });
+ restoreAge.dataset.restoreAgeStage=role;
+ bulkRow.append(resetOvLabel,bulkApply,restoreAge);
+ const shareDifficulty=button('현재 과목·난이도 모든 기기에 적용',()=>update({subject:subject.value,stage:stageSel.value,level:stageToLegacyLevel(stageSel.value),handRatio:Number(handSel.value),traceRatio:Number(traceSel.value),counterScale:Number(cSel.value),attackScale:Number(aSel.value)}));shareDifficulty.dataset.shareDifficulty=role;
  const resetAll=button('↺ 기본값으로 초기화',()=>{update(defaultRoleConfigPatch(role));if(root&&parentUnlocked)renderSettings()});resetAll.dataset.resetDefaults=role;
  const ratioGrid=$r('div','raidTuningGrid');
  const hWrap=$r('div','raidTuningField');hWrap.append($r('label','','손글씨 비율'),handSel);
@@ -1148,16 +2030,115 @@ function renderSettings(){if(!root||!parentUnlocked)return;const body=shell('기
  const cwWrap=$r('div','raidTuningField');cwWrap.append($r('label','','반격 간격 배율'),cSel);
  const awWrap=$r('div','raidTuningField');awWrap.append($r('label','','공격력 배율'),aSel);
  ratioGrid.append(hWrap,trWrap,cwWrap,awWrap);
- card.append($r('label','','학습 과목'),subject,$r('label','','난이도'),level,ratioGrid,shareDifficulty,resetAll,$r('small','raidStudyHint','변경 시 새 설정만 자동 저장돼요. 자동 조회는 기록량에 따라 15분 이상 간격으로 진행하며, 바로 확인하려면 해당 기기에서 지금 동기화를 누르세요.'));
- const typePanel=$r('details','raidAdvanced raidQuestionSettings');typePanel.append($r('summary','','문제 유형별 설정'));
- const typeHint=$r('small','','선택한 유형만 출제해요. 과목에 선택된 유형이 없으면 체크된 다른 과목에서 출제해요.');typePanel.append(typeHint);
- const checks=[];const chosenTypes=new Set(curCfg.questionTypes);
- for(const [sub,label] of Object.entries(SUBJECT_NAMES)){const group=$r('div','raidTypeGroup');group.append($r('strong','',label));for(const k of availableQuestionTypes(role).filter(k=>STUDY_TYPES[k][0]===sub)){const lb=$r('label','raidTypeCheck'),ck=$r('input');ck.type='checkbox';ck.checked=chosenTypes.has(k);ck.dataset.typeRole=role;ck.dataset.questionType=k;checks.push(ck);ck.onchange=()=>{const list=checks.filter(x=>x.checked).map(x=>x.dataset.questionType);if(!list.length){ck.checked=true;alert('한 가지 이상의 문제 유형을 선택해 주세요.');return}update({questionTypes:list})};lb.append(ck,$r('span','',STUDY_TYPES[k][1]));group.append(lb)}typePanel.append(group)}
- typePanel.append(button('기본 문제 유형으로 복원',()=>update({questionTypes:defaultQuestionTypes(role)})));card.append(typePanel);
+ card.append($r('label','','학습 영역'),subject,$r('label','','전체 난이도 (18단계 · 만 나이 기반)'),stageSel,bulkRow,ratioGrid,shareDifficulty,resetAll,$r('small','raidStudyHint','변경 시 새 설정만 하나의 이벤트로 저장돼요. 생일이 지나 권장값이 바뀌어도 부모가 지정한 난이도는 자동으로 바뀌지 않아요.'));
+
+ // 5-domain collapsible accordions with per-type override, weight, ratios, live preview, recent stats, and approval-only rec
+ const typePanel=$r('details','raidAdvanced raidQuestionSettings');typePanel.append($r('summary','','문제 유형별 세부 설정 (5개 영역 · '+STUDY_TYPE_KEYS.size+'유형)'));
+ typePanel.append($r('small','','누리과정·2022 개정 초등 참고(영어는 자체 파닉스 단계). 개별 난이도·비중·입력 비율을 유형마다 다르게 설정할 수 있어요.'));
+ const readyRecs={};
+ for(const k of STUDY_TYPE_KEYS){const eff=effectiveTypeConfig(role,k,curCfg),rec=recommendTypeStage(role,k,eff.stage,p.study);if(rec.ready&&rec.targetStage!==eff.stage)readyRecs[k]=rec}
+ if(Object.keys(readyRecs).length){
+  const bulkRecBtn=button('✨ 추천 단계 '+Object.keys(readyRecs).length+'건 모두 승인·적용',()=>{
+   const ov={};for(const [tk,r] of Object.entries(readyRecs))ov[tk]={stage:r.targetStage};
+   update({typeOverrides:ov});if(root&&parentUnlocked)renderSettings();
+  },'raidPrimary');
+  bulkRecBtn.dataset.applyAllRecs=role;typePanel.append(bulkRecBtn);
+ }
+ const checks=[];
+ const statsByType={};for(const bk of p.study.buckets||[]){statsByType[bk.k]||={n:0,ok:0,sk:0,w:0,ms:0};const s=statsByType[bk.k];s.n+=bk.n;s.ok+=bk.ok;s.sk+=bk.sk;s.w+=bk.w;s.ms+=bk.ms}
+ for(const [sub,label] of Object.entries(SUBJECT_NAMES)){
+  const subTypes=[...STUDY_TYPE_KEYS].filter(k=>QUESTION_CATALOG[k].subject===sub);
+  const enabledCount=subTypes.filter(k=>effectiveTypeConfig(role,k,curCfg)?.enabled).length;
+  const acc=$r('details','raidSubjectAccordion');acc.dataset.subjectAccordion=role+':'+sub;
+  acc.append($r('summary','',label+' ('+enabledCount+'/'+subTypes.length+'개 사용 중)'));
+  const listWrap=$r('div','raidTypeDetailList');
+  for(const k of subTypes){
+   const eff=effectiveTypeConfig(role,k,curCfg),spec=eff.spec,rec=recommendTypeStage(role,k,eff.stage,p.study),stInfo=statsByType[k];
+   const row=$r('div','raidTypeDetailCard');row.dataset.typeRow=role+':'+k;
+   const head=$r('div','raidTypeDetailHead');
+   const lb=$r('label','raidTypeCheck'),ck=$r('input');ck.type='checkbox';ck.checked=eff.enabled;ck.dataset.typeRole=role;ck.dataset.questionType=k;checks.push(ck);
+   ck.onchange=()=>{const list=checks.filter(x=>x.checked).map(x=>x.dataset.questionType);if(!list.length){ck.checked=true;alert('한 가지 이상의 문제 유형을 선택해 주세요.');return}update({questionTypes:list,typeOverrides:{[k]:{enabled:ck.checked}}})};
+   lb.append(ck,$r('strong','',spec.name));
+   const applied=$r('span','raidTypeAppliedBadge','적용 '+eff.stage+(eff.stageIsOverride?' (개별)':' (전체)'));applied.dataset.typeApplied=role;applied.dataset.questionType=k;
+   head.append(lb,applied);row.append(head);
+   row.append($r('small','raidTypeMeta',spec.curriculum+' · 지원 '+spec.minStage+'~'+spec.maxStage+' · '+spec.stageDesc));
+   const ctrls=$r('div','raidTypeControls');
+   const stSel=$r('select');stSel.dataset.typeStage=role;stSel.dataset.questionType=k;
+   const follow=$r('option','','전체 기본('+curCfg.stage+') 따르기');follow.value='';stSel.append(follow);
+   for(const s of CURRICULUM_STAGES){if(!stageInRange(s.id,[spec.minStage,spec.maxStage]))continue;const op=$r('option','',s.id+' ('+stageLabel(s.id)+')');op.value=s.id;stSel.append(op)}
+   stSel.value=eff.stageIsOverride?eff.stage:'';
+   stSel.onchange=()=>{update({typeOverrides:{[k]:{stage:stSel.value||null}}});if(root&&parentUnlocked)renderSettings()};
+   const wtSel=$r('select');wtSel.dataset.typeWeight=role;wtSel.dataset.questionType=k;
+   for(const [wv,wl] of [[50,'낮음 0.5×'],[100,'보통 1×'],[150,'자주 1.5×'],[200,'많이 2×'],[300,'집중 3×']]){const op=$r('option','',wl);op.value=String(wv);wtSel.append(op)}
+   wtSel.value=String(eff.weight);
+   wtSel.onchange=()=>update({typeOverrides:{[k]:{weight:Number(wtSel.value)}}});
+   const stW=$r('label','raidMiniField');stW.append($r('span','','난이도'),stSel);
+   const wtW=$r('label','raidMiniField');wtW.append($r('span','','출제 비중'),wtSel);
+   ctrls.append(stW,wtW);
+   if(spec.inputModes.includes('hand')){
+    const hSel=$r('select');hSel.dataset.typeHand=role;hSel.dataset.questionType=k;
+    const hDef=$r('option','','전체('+curCfg.handRatio+'%)');hDef.value='';hSel.append(hDef);
+    for(const hv of [0,20,35,50,70,100]){const op=$r('option','',hv+'%');op.value=String(hv);hSel.append(op)}
+    hSel.value=eff.handIsOverride?String(eff.handRatio):'';
+    hSel.onchange=()=>update({typeOverrides:{[k]:{handRatio:hSel.value===''?null:Number(hSel.value)}}});
+    const hw=$r('label','raidMiniField');hw.append($r('span','','손글씨'),hSel);ctrls.append(hw);
+   }
+   if(spec.inputModes.includes('trace')){
+    const tSel=$r('select');tSel.dataset.typeTrace=role;tSel.dataset.questionType=k;
+    const tDef=$r('option','','전체('+curCfg.traceRatio+'%)');tDef.value='';tSel.append(tDef);
+    for(const tv of [0,15,30,50,100]){const op=$r('option','',tv+'%');op.value=String(tv);tSel.append(op)}
+    tSel.value=eff.traceIsOverride?String(eff.traceRatio):'';
+    tSel.onchange=()=>update({typeOverrides:{[k]:{traceRatio:tSel.value===''?null:Number(tSel.value)}}});
+    const tw=$r('label','raidMiniField');tw.append($r('span','','따라쓰기'),tSel);ctrls.append(tw);
+   }
+   row.append(ctrls);
+   const recBar=$r('div','raidTypeRecBar');
+   const recentTxt=stInfo&&stInfo.n?('누적 '+stInfo.n+'회 · 정답 '+stInfo.ok+' · 넘김 '+stInfo.sk):'풀이 기록 없음';
+   recBar.append($r('small','',recentTxt+' · '+rec.reason));
+   if(rec.ready&&rec.targetStage!==eff.stage){
+    const ab=button((rec.status==='up'?'▲ ':'▼ ')+rec.targetStage+' 승인 적용',()=>{update({typeOverrides:{[k]:{stage:rec.targetStage}}});if(root&&parentUnlocked)renderSettings()},'raidMiniBtn raidPrimary');
+    ab.dataset.applyTypeRec=role+':'+k;recBar.append(ab);
+   }
+   const pvBox=$r('div','raidPreviewBox');pvBox.hidden=true;
+   const pvBtn=button('👁 예시 미리 보기',()=>{pvBox.hidden=false;formatPreview(pvBox,previewQuestion(k,eff.stage,role))},'raidMiniBtn');
+   pvBtn.dataset.typePreviewBtn=role+':'+k;
+   recBar.append(pvBtn);row.append(recBar,pvBox);
+   listWrap.append(row);
+  }
+  acc.append(listWrap);typePanel.append(acc);
+ }
+ typePanel.append(button('기본 문제 유형으로 복원',()=>{const clearOv={};for(const k of STUDY_TYPE_KEYS)clearOv[k]={enabled:null};update({questionTypes:defaultQuestionTypes(role,curCfg.stage),typeOverrides:clearOv});if(root&&parentUnlocked)renderSettings()}));
+ card.append(typePanel);
  const studySummary=$r('small','raidStudyHint',studySummaryText(role,p));studySummary.dataset.parentStudy=role;
  card.append(studySummary,button('📊 학습 통계 · 백데이터',()=>renderStudyStats(role),'raidStudyOpenBtn'));
  layout.append(card)}
- body.append(layout,button('↩ 돌아가기',()=>{const back=settingsBack;settingsBack=null;parentUnlocked=false;if(parentMode())close();else (back||renderLobby)()}));root.append(body)}
+
+ // Dedicated independent 1-player vs 2-player raid combat balance section (separated from learning difficulty)
+ const balSection=$r('div','raidSetting raidBalanceSection');
+ balSection.append($r('h2','','⚔ 레이드 전투 밸런스 (학습 난이도와 분리)'),$r('small','raidStudyHint','1인·2인 레이드 수치를 독립적으로 조절해요. 전설·환상 보스는 어떤 설정에서도 2인 협동 전용으로 유지돼요.'));
+ const balGrid=$r('div','raidRosterGrid');
+ for(const [mKey,mTitle] of [['solo','1인 레이드 밸런스'],['cooperative','2인 협동 레이드 밸런스']]){
+  const box=$r('div','raidBalanceCard'),curBal=effectiveRaidBalance(mKey);
+  box.append($r('h3','',mTitle));
+  const patchMode=patch=>{const r=raidBalanceSaveRole();try{setRoleConfig(r,{raidBalance:{[mKey]:patch}});if(root&&parentUnlocked)renderSettings()}catch(e){alert(e.message)}};
+  const fGrid=$r('div','raidTuningGrid');
+  for(const [fk,lim] of Object.entries(RAID_BALANCE_LIMITS)){
+   const sel=$r('select');sel.dataset.raidBalanceMode=mKey;sel.dataset.raidBalanceField=fk;
+   const opts=fk==='catchBonus'?[-0.15,-0.1,-0.05,0,0.05,0.1,0.15,0.2,0.25]:
+    fk==='bossHpScale'?[0.6,0.75,0.9,1,1.15,1.3,1.5,1.8]:
+    fk==='bossAttackScale'?[0.6,0.75,0.9,1,1.15,1.3,1.5,1.8]:
+    fk==='counterScale'?[0.7,0.85,1,1.15,1.3,1.5,1.8]:[0.7,0.85,1,1.1,1.25,1.4,1.6];
+   for(const v of opts){const txt=lim.pct?Math.round(v*100)+'%':(v>0?'+'+Math.round(v*100)+'%p':Math.round(v*100)+'%p');const op=$r('option','',txt+(v===lim.rec?' (기본)':''));op.value=String(v);sel.append(op)}
+   sel.value=String(curBal[fk]);
+   sel.onchange=()=>patchMode({[fk]:Number(sel.value)});
+   const fw=$r('div','raidTuningField');fw.append($r('label','',lim.label+' ('+(lim.pct?Math.round(lim.min*100)+'~'+Math.round(lim.max*100)+'%':Math.round(lim.min*100)+'~+'+Math.round(lim.max*100)+'%p')+')'),sel);
+   fGrid.append(fw);
+  }
+  const rst=button('↺ '+mTitle+' 기본값',()=>patchMode({...RAID_BALANCE_DEFAULTS[mKey]}));rst.dataset.resetRaidBalance=mKey;
+  box.append(fGrid,rst);balGrid.append(box);
+ }
+ balSection.append(balGrid);
+ body.append(layout,balSection,button('↩ 돌아가기',()=>{const back=settingsBack;settingsBack=null;parentUnlocked=false;if(parentMode())close();else (back||renderLobby)()}));root.append(body)}
 function downloadFile(name,mime,text){const blob=new Blob([text],{type:mime}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function renderStudyStats(role='dohu',view='all'){
  if(!root||!parentUnlocked)return;
@@ -1168,27 +2149,58 @@ function renderStudyStats(role='dohu',view='all'){
  for(const r of ROLES){const b=button(NAMES[r],()=>renderStudyStats(r,view),r===role?'raidPrimary':'');b.dataset.studyRoleTab=r;switcher.append(b)}
  body.append(switcher);
  const viewTabs=$r('div','raidLobbyControls raidStudyViewTabs');
- for(const [vk,vl] of [['all','전체 누적'],['current','현재 버전 (V'+APP_VERSION+')'],['recent20','최근 20회']]){
+ for(const [vk,vl] of [['all','전체 누적'],['current','현재 버전 (V'+APP_VERSION+')'],['recent20','최근 20회'],['stages','난이도별']]){
   const vb=button(vl,()=>renderStudyStats(role,vk),view===vk?'raidPrimary':'');vb.dataset.studyViewTab=vk;viewTabs.append(vb);
  }
  body.append(viewTabs);
  const syncRow=$r('div','raidLobbyControls'),syncLabel=$r('small','',syncState[role]);syncLabel.dataset.raidSync=role;const syncButton=button('통계 새로고침',async()=>{syncButton.disabled=true;await sync(role);if(root&&parentUnlocked&&root.querySelector('[data-study-current="'+role+'"]'))renderStudyStats(role,view)},'raidPrimary');syncButton.disabled=!settings().codes[role];syncRow.append(syncLabel,syncButton);body.append(syncRow);
- const p=profile(role),stAll=p.study,st=view==='current'?stAll.currentVersion:view==='recent20'?stAll.recent20:stAll,t=st.totals,rec=computeTuningRecommendation(stAll),tn=roleTuning(role),defCfg=DEFAULT_CHILD_CONFIG[role]||DEFAULT_CHILD_CONFIG.dohu;
- if(stAll.unrecordedCount>0)body.append($r('small','raidStudyHint','ℹ️ 이전 버전 정보가 없는 미기록 '+stAll.unrecordedCount+'문제가 포함되어 있어요. 난이도 추천은 현재 버전(V'+APP_VERSION+') 및 최근 결과를 우선 반영해요.'));
+ const p=profile(role),stAll=p.study,st=view==='current'?stAll.currentVersion:view==='recent20'?stAll.recent20:stAll,t=st.totals,rec=computeTuningRecommendation(stAll),tn=roleTuning(role),curCfg=roleConfig(role),defCfg=DEFAULT_CHILD_CONFIG[role]||DEFAULT_CHILD_CONFIG.dohu;
+ if(stAll.unrecordedCount>0)body.append($r('small','raidStudyHint','ℹ️ 이전 버전 정보가 없는 미기록 '+stAll.unrecordedCount+'문제가 포함되어 있어요. 난이도 추천은 V131+ 동일 난이도 유효 20문제 이상을 기준으로 해요.'));
  const kpis=$r('div','raidStudyKpis');
- const acc=t.n?Math.round(t.ok*100/t.n):0,avgSec=t.n?(t.ms/t.n/1000).toFixed(1):'0.0',maxSec=(t.maxMs/1000).toFixed(1),avgW=t.n?(t.w/t.n).toFixed(2):'0.00',incomp=Math.max(0,t.n-t.ok-t.sk);
+ const validN=Math.max(0,t.n-(t.sk||0)),acc=validN?Math.round(t.ok*100/validN):0,avgSec=validN?(t.ms/validN/1000).toFixed(1):'0.0',maxSec=(t.maxMs/1000).toFixed(1),realW=Math.max(0,t.w-(t.re||0)-(t.eu||0)),avgW=validN?(realW/validN).toFixed(2):'0.00';
  for(const [label,val,sub] of [
-  ['풀이 문제',t.n+'문제','레이드 '+(st.sessions||0)+'회'+(view==='all'?' (1인 '+stAll.soloSessions+' · 협동 '+stAll.coopSessions+')':'')],
-  ['정답률',acc+'%','정답 '+t.ok+' · 건너뛰기 '+t.sk+' · 미완료 '+incomp],
+  ['풀이 문제',t.n+'문제','유효 '+validN+' · 건너뛰기 '+(t.sk||0)+' · 레이드 '+(st.sessions||0)+'회'],
+  ['유효 정답률',acc+'%','정답 '+t.ok+' / 유효 '+validN],
   ['평균 풀이 시간',avgSec+'초','최대 '+maxSec+'초'],
-  ['실제 오답 횟수',t.w+'회','문제당 평균 '+avgW+'회']
+  ['오답 구분','실제 '+realW+'회','인식실패 '+(t.re||0)+' · 구분불가 '+(t.eu||0)+' · 평균 '+avgW]
  ]){const box=$r('div','raidStudyKpi');box.append($r('small','',label),$r('strong','',val),$r('small','',sub));kpis.append(box)}
  body.append(kpis);
+ if(view==='stages'){
+  const stageCard=$r('div','raidSetting');stageCard.append($r('h2','','세부 난이도별 성과'));
+  if(!(stAll.byStage||[]).length)stageCard.append($r('p','','기록된 난이도 데이터가 없어요.'));
+  else{
+   const wrap=$r('div','raidStudyTableWrap'),tbl=$r('table','raidStudyTable'),thead=$r('thead'),hr=$r('tr');
+   for(const h of ['난이도','시도/유효','정답','건너뛰기','유효 정답률','실제오답','인식실패','구분불가','평균 시간'])hr.append($r('th','',h));
+   thead.append(hr);tbl.append(thead);const tbody=$r('tbody');
+   for(const sb of stAll.byStage){
+    const vn=Math.max(0,sb.n-sb.sk),rw=Math.max(0,sb.w-(sb.re||0)-(sb.eu||0)),tr=$r('tr');
+    for(const cell of [sb.stage,sb.n+' / '+vn,String(sb.ok),String(sb.sk),(vn?Math.round(sb.ok*100/vn):0)+'%',String(rw),String(sb.re||0),String(sb.eu||0),(vn?(sb.ms/vn/1000).toFixed(1):'0.0')+'초'])tr.append($r('td','',cell));
+    tbody.append(tr);
+   }
+   tbl.append(tbody);wrap.append(tbl);stageCard.append(wrap);
+  }
+  body.append(stageCard);
+ }
+ const recCard=$r('div','raidSetting');recCard.append($r('h2','','유형별 난이도 추천 (부모 승인 전용)'));
+ const recs=[];for(const k of STUDY_TYPE_KEYS){const eff=effectiveTypeConfig(role,k,curCfg),rr=recommendTypeStage(role,k,eff.stage,stAll);if(rr.valid>0)recs.push({k,name:eff.spec.name,eff,rr})}
+ if(!recs.length)recCard.append($r('small','','아직 V131+ 세부 난이도 풀이 표본이 없어요. (유형·난이도당 유효 20문제부터 추천해요.)'));
+ else{
+  for(const item of recs.sort((a,b)=>(b.rr.ready?1:0)-(a.rr.ready?1:0)||b.rr.valid-a.rr.valid)){
+   const row=$r('div','raidTypeRecBar');
+   row.append($r('strong','',item.name+' ('+item.eff.stage+')'),$r('small','',item.rr.reason));
+   if(item.rr.ready&&item.rr.targetStage!==item.eff.stage){
+    const ab=button((item.rr.status==='up'?'▲ ':'▼ ')+item.rr.targetStage+' 승인 적용',()=>{setRoleConfig(role,{typeOverrides:{[item.k]:{stage:item.rr.targetStage}}});renderStudyStats(role,view)},'raidMiniBtn raidPrimary');
+    ab.dataset.applyTypeRec=role+':'+item.k;row.append(ab);
+   }
+   recCard.append(row);
+  }
+ }
+ body.append(recCard);
  const modeCard=$r('div','raidSetting');modeCard.append($r('h2','','입력 방식별 성과'));
  const modeGrid=$r('div','raidSubjSummaryGrid'),modes=st.inputModes||{choice:{n:0,ok:0,w:0,ms:0},hand:{n:0,ok:0,w:0,ms:0},trace:{n:0,ok:0,w:0,ms:0}};
  for(const [mk,ml] of [['choice','선택·키패드'],['hand','손글씨'],['trace','따라 쓰기']]){
-  const mb=modes[mk]||{n:0,ok:0,w:0,ms:0},box=$r('div','raidSubjBox');
-  box.append($r('strong','',ml),$r('small','',mb.n?(mb.n+'문제 · 정답률 '+Math.round(mb.ok*100/mb.n)+'%'):'기록 없음'),$r('small','',mb.n?('평균 '+(mb.ms/mb.n/1000).toFixed(1)+'초 · 오답 '+mb.w+'회'):'-'));
+  const mb=modes[mk]||{n:0,ok:0,sk:0,w:0,re:0,eu:0,ms:0},mv=Math.max(0,mb.n-(mb.sk||0)),box=$r('div','raidSubjBox');
+  box.append($r('strong','',ml),$r('small','',mv?(mv+'유효 · 정답률 '+Math.round(mb.ok*100/mv)+'%'):mb.n?(mb.n+'건너뛰기'):'기록 없음'),$r('small','',mv?('평균 '+(mb.ms/mv/1000).toFixed(1)+'초 · 오답 '+mb.w+'회'+(mb.re||mb.eu?' (인식 '+mb.re+'/'+mb.eu+')':'')):'-'));
   modeGrid.append(box);
  }
  modeCard.append(modeGrid);body.append(modeCard);
@@ -1199,8 +2211,8 @@ function renderStudyStats(role='dohu',view='all'){
  const tuneGrid=$r('div','raidTuningGrid');
  const cSel=$r('select'),aSel=$r('select');
  cSel.dataset.tuningField='counterScale';aSel.dataset.tuningField='attackScale';
- for(const v of [0.7,0.8,0.9,1,1.1,1.2,1.3,1.4,1.5,1.6]){const op=$r('option','',Math.round(v*100)+'%'+(v===defCfg.counterScale?' (기본)':v<1?' (빠르게)':' (여유롭게)'));op.value=String(v);cSel.append(op)}
- for(const v of [0.7,0.8,0.85,0.9,1,1.1,1.2,1.3,1.4,1.5]){const op=$r('option','',Math.round(v*100)+'%'+(v===defCfg.attackScale?' (기본)':v<1?' (도전감↑)':' (지원↑)'));op.value=String(v);aSel.append(op)}
+ for(const v of [0.7,0.8,0.9,1,1.1,1.2,1.3,1.4,1.5,1.6,1.8]){const op=$r('option','',Math.round(v*100)+'%'+(v===defCfg.counterScale?' (기본)':v<1?' (빠르게)':' (여유롭게)'));op.value=String(v);cSel.append(op)}
+ for(const v of [0.7,0.8,0.85,0.9,1,1.1,1.2,1.3,1.4,1.5,1.6]){const op=$r('option','',Math.round(v*100)+'%'+(v===defCfg.attackScale?' (기본)':v<1?' (도전감↑)':' (지원↑)'));op.value=String(v);aSel.append(op)}
  cSel.value=String(tn.counterScale);aSel.value=String(tn.attackScale);
  const saveTune=patch=>{try{setRoleConfig(role,patch)}catch(e){alert(e.message)}renderStudyStats(role,view)};
  cSel.onchange=()=>saveTune({counterScale:Number(cSel.value)});aSel.onchange=()=>saveTune({attackScale:Number(aSel.value)});
@@ -1212,14 +2224,14 @@ function renderStudyStats(role='dohu',view='all'){
  applyRec.disabled=!rec.ready;applyRec.dataset.applyRec='';
  const resetTune=button('↺ 기본값(140%·120%)',()=>{saveTune({counterScale:defCfg.counterScale,attackScale:defCfg.attackScale})});
  const shareTune=button('현재 밸런스 모든 기기에 적용',()=>saveTune({counterScale:Number(cSel.value),attackScale:Number(aSel.value)}));shareTune.dataset.shareTuning='';
- tuneActions.append(applyRec,resetTune,shareTune);tuneCard.append(tuneActions,$r('small','raidStudyHint','새 설정만 자동 저장돼요. 다른 기기는 다음 자동 조회 또는 수동 동기화 후 반영하며 반격 시간은 다음 레이드부터 적용돼요.'));
+ tuneActions.append(applyRec,resetTune,shareTune);tuneCard.append(tuneActions,$r('small','raidStudyHint','새 설정만 자동 저장돼요. 다른 기기는 다음 자동 조회 또는 수동 동기화 후 반영해요.'));
  body.append(tuneCard);
  const subjCard=$r('div','raidSetting');
- subjCard.append($r('h2','','과목별 요약'));
+ subjCard.append($r('h2','','영역별 요약 (5개 영역)'));
  const subjGrid=$r('div','raidSubjSummaryGrid');
  for(const s of Object.keys(SUBJECT_NAMES)){
-  const b=st.subjects[s],box=$r('div','raidSubjBox');
-  box.append($r('strong','',SUBJECT_NAMES[s]),$r('small','',b.n?(b.n+'문제 · 정답률 '+Math.round(b.ok*100/b.n)+'%'):'기록 없음'),$r('small','',b.n?('평균 '+(b.ms/b.n/1000).toFixed(1)+'초 · 오답 '+b.w+'회'):'-'));
+  const b=st.subjects[s]||{n:0,ok:0,sk:0,w:0,ms:0},bv=Math.max(0,b.n-(b.sk||0)),box=$r('div','raidSubjBox');
+  box.append($r('strong','',SUBJECT_NAMES[s]),$r('small','',bv?(bv+'유효 · 정답률 '+Math.round(b.ok*100/bv)+'%'):b.n?(b.n+'건너뛰기'):'기록 없음'),$r('small','',bv?('평균 '+(b.ms/bv/1000).toFixed(1)+'초 · 오답 '+b.w+'회'):'-'));
   subjGrid.append(box);
  }
  subjCard.append(subjGrid);body.append(subjCard);
@@ -1229,13 +2241,13 @@ function renderStudyStats(role='dohu',view='all'){
  else{
   const wrap=$r('div','raidStudyTableWrap'),tbl=$r('table','raidStudyTable');
   const thead=$r('thead'),hr=$r('tr');
-  for(const h of ['문제 유형','방식·난이도','시도/정답','정답률','오답(평균)','넘기기','평균 시간','최대 시간','평가'])hr.append($r('th','',h));
+  for(const h of ['문제 유형','방식·난이도','시도/정답','유효정답률','오답(실제/인식/구분불가)','넘기기','평균 시간','최대 시간','평가'])hr.append($r('th','',h));
   thead.append(hr);tbl.append(thead);
   const tbody=$r('tbody');
-  const sorted=[...st.buckets].sort((a,b)=>((1-b.ok/b.n)+(b.w/b.n)*0.4)-((1-a.ok/a.n)+(a.w/a.n)*0.4)||b.n-a.n);
+  const sorted=[...st.buckets].sort((a,b)=>((1-b.ok/Math.max(1,b.n-b.sk))+(b.w/Math.max(1,b.n))*0.4)-((1-a.ok/Math.max(1,a.n-a.sk))+(a.w/Math.max(1,a.n))*0.4)||b.n-a.n);
   for(const b of sorted){
-   const tr=$r('tr'),[cls,tag]=studyStatus(b);
-   for(const cell of [b.label,studyInputLabel(b.h)+' · '+(b.l===1?'쉬움':'기본'),b.n+' / '+b.ok,Math.round(b.ok*100/b.n)+'%',b.w+' ('+(b.w/b.n).toFixed(1)+')',String(b.sk),(b.ms/b.n/1000).toFixed(1)+'초',(b.maxMs/1000).toFixed(1)+'초'])tr.append($r('td','',cell));
+   const tr=$r('tr'),[cls,tag]=studyStatus(b),vn=Math.max(0,b.n-(b.sk||0)),rw=Math.max(0,b.w-(b.re||0)-(b.eu||0));
+   for(const cell of [b.label,studyInputLabel(b.h)+' · '+(b.st||(b.l===1?'쉬움':'기본')),b.n+' / '+b.ok,(vn?Math.round(b.ok*100/vn):0)+'%',rw+' / '+(b.re||0)+' / '+(b.eu||0),String(b.sk),(vn?(b.ms/vn/1000).toFixed(1):'0.0')+'초',(b.maxMs/1000).toFixed(1)+'초'])tr.append($r('td','',cell));
    const td=$r('td','');td.append($r('span','raidStudyBadge raidStudyBadge_'+cls,tag));tr.append(td);
    tbody.append(tr);
   }
@@ -1244,7 +2256,7 @@ function renderStudyStats(role='dohu',view='all'){
  body.append(tableCard);
  const expCard=$r('div','raidSetting');
  expCard.append($r('h2','','백데이터 내보내기'));
- const expNote=$r('small','','누적 동기화 통계(버전 구분 포함)와 이 기기의 개별 풀이 기록 '+readStudyLog(role).length+'건을 JSON 또는 CSV(엑셀)로 내보낼 수 있어요.');
+ const expNote=$r('small','','누적 동기화 통계(버전·난이도·인식오류 구분 포함)와 이 기기의 개별 풀이 기록 '+readStudyLog(role).length+'건을 JSON 또는 CSV(엑셀)로 내보낼 수 있어요.');
  const expRow=$r('div','raidLobbyControls');
  expRow.append(
   button('📋 JSON 복사',async()=>{try{const text=JSON.stringify(studyExportData(role),null,2);if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(text);expNote.textContent='JSON 백데이터를 클립보드에 복사했어요!'}else{expNote.textContent='이 브라우저에서는 자동 복사가 안 돼요. 아래 파일 저장을 이용해 주세요.'}}catch{expNote.textContent='복사에 실패했어요. 파일 저장을 이용해 주세요.'}}),
@@ -1271,7 +2283,7 @@ function immunityReason(attackType,defenseTypes){
 }
 function rosterCompare(a,b){return (Number(b.dataset.affinity??-1)-Number(a.dataset.affinity??-1))||(Number(b.dataset.monLevel)-Number(a.dataset.monLevel))||(Number(a.dataset.rosterId)-Number(b.dataset.rosterId))}
 function sortRoster(list){if(!list?.isConnected||list.dataset.dragging==='1')return;const cards=[...list.children].filter(el=>el.dataset.rosterId);if(cards.some(el=>el.dataset.affinity===undefined))return;const sorted=[...cards].sort(rosterCompare);if(sorted.some((el,i)=>el!==cards[i])){const top=list.scrollTop;list.append(...sorted);list.scrollTop=top}}
-async function populateTraits(node){const id=Number(node.dataset.traitId),boss=previewBoss;try{const p=await pokemonInfo(id);if(!node.isConnected)return;const row=$r('div','raidTraitTypes');for(const t of p.types||[]){const key=t.type.name,mark=typeof CATCH_TYPE_MARKS!=='undefined'?CATCH_TYPE_MARKS[key]:null;const chip=$r('span','raidTraitType',(mark?mark[0]+' ':'')+(types[key]||key));if(mark)chip.style.background=mark[1];row.append(chip)}const aScale=node.dataset.role?roleTuning(node.dataset.role).attackScale:1,level=Number(node.dataset.level),power=Number(node.dataset.power),ml=Number(node.dataset.monLevel),d=await details({id,power,monLevel:ml},boss);if(!node.isConnected||previewBoss!==boss)return;const attack=raidAttackPower(level,power,d.strength,ml,aScale,d.tier),hp=raidHealth(level,d.baseHP,ml,d.tier),affinity=boss?effectiveness(d.moves[0].type,boss.types):1,damage=damageFor(attack*Math.max(.8,Math.min(1.2,d.moves[0].power/60)),affinity),card=node.parentNode;const affLabel=affinity===0?'×0 면역':affinity>=4?'×4 매우 유리':affinity>=2?'×2 유리':affinity<1?'×'+affinity+' 약함':'×1 보통';const grade=$r('small','raidMonGrade',affLabel+' · 예상 '+damage);if(affinity===0&&boss)grade.title=immunityReason(d.moves[0].type,boss.types);grade.dataset.aff=affinity===0?'zero':affinity>1?'good':affinity<1?'weak':'normal';node.replaceChildren(row,$r('small','raidMonAttack','⚔ '+attack+' · ♥ '+hp),grade);if(card?.dataset){card.dataset.affinity=String(affinity);sortRoster(card.parentNode)}}catch{if(node.isConnected){node.textContent='타입 정보 확인 불가';if(node.parentNode?.dataset){node.parentNode.dataset.affinity='-1';sortRoster(node.parentNode.parentNode)}}}}
+async function populateTraits(node){const id=Number(node.dataset.traitId),boss=previewBoss;try{const p=await pokemonInfo(id);if(!node.isConnected)return;const row=$r('div','raidTraitTypes');for(const t of p.types||[]){const key=t.type.name,mark=typeof CATCH_TYPE_MARKS!=='undefined'?CATCH_TYPE_MARKS[key]:null;const chip=$r('span','raidTraitType',(mark?mark[0]+' ':'')+(types[key]||key));if(mark)chip.style.background=mark[1];row.append(chip)}const modeBal=effectiveRaidBalance(raidMode()),aScale=(node.dataset.role?roleTuning(node.dataset.role).attackScale:1)*modeBal.playerAttackScale,level=Number(node.dataset.level),power=Number(node.dataset.power),ml=Number(node.dataset.monLevel),d=await details({id,power,monLevel:ml},boss);if(!node.isConnected||previewBoss!==boss)return;const attack=raidAttackPower(level,power,d.strength,ml,aScale,d.tier),hp=raidHealth(level,d.baseHP,ml,d.tier),affinity=boss?effectiveness(d.moves[0].type,boss.types):1,damage=damageFor(attack*Math.max(.8,Math.min(1.2,d.moves[0].power/60)),affinity),card=node.parentNode;const affLabel=affinity===0?'×0 면역':affinity>=4?'×4 매우 유리':affinity>=2?'×2 유리':affinity<1?'×'+affinity+' 약함':'×1 보통';const grade=$r('small','raidMonGrade',affLabel+' · 예상 '+damage);if(affinity===0&&boss)grade.title=immunityReason(d.moves[0].type,boss.types);grade.dataset.aff=affinity===0?'zero':affinity>1?'good':affinity<1?'weak':'normal';node.replaceChildren(row,$r('small','raidMonAttack','⚔ '+attack+' · ♥ '+hp),grade);if(card?.dataset){card.dataset.affinity=String(affinity);sortRoster(card.parentNode)}}catch{if(node.isConnected){node.textContent='타입 정보 확인 불가';if(node.parentNode?.dataset){node.parentNode.dataset.affinity='-1';sortRoster(node.parentNode.parentNode)}}}}
 function pumpTraits(){while(traitRunning<3&&traitPending.length){const node=traitPending.shift();if(!node.isConnected)continue;traitRunning++;populateTraits(node).finally(()=>{traitRunning--;pumpTraits()})}}
 function watchTraits(body){const nodes=[...body.querySelectorAll('[data-trait-id]')];traitPending=traitPending.filter(n=>n.isConnected);traitPending.push(...nodes);pumpTraits()}
 const detailCache=new Map();
@@ -1288,24 +2300,38 @@ function bossTier(sp,stats){return sp.is_mythical?'mythical':sp.is_legendary?'le
 const SOLO_TIERS=Object.fromEntries(['ordinary','strong','elite'].map((k,i)=>{const r=RAID_TIERS[k];return [k,{...r,level:[1,4,7][i],hp:r.hp.map(n=>Math.round(n*.55)),first:Math.round(r.first*1.2),interval:Math.round(r.interval*1.2),attack:Math.max(1,Math.round(r.attack*.72)),tries:Math.max(2,r.tries-1),catchBase:r.catchBase,catchAim:r.catchAim}]}));
 function raidTiers(mode=raidMode()){return mode==='cooperative'?RAID_TIERS:SOLO_TIERS}
 function teamLevel(){const roles=raidRoles();return roles.length?Math.min(...roles.map(r=>profile(r).level)):1}
-function canChallenge(boss,level=teamLevel(),mode=raidMode()){const rule=boss&&raidTiers(mode)[boss.tier];return !!rule&&level>=rule.level&&(!boss.mode||boss.mode===mode)}
-function bossTierChoices(level,mode=raidMode()){const tiers=raidTiers(mode),unlocked=Object.keys(tiers).filter(k=>tiers[k].level<=level);if(mode==='cooperative'&&level>=12)return ['ordinary','legendary','mythical'];if(mode==='cooperative'&&level>=8)return ['ordinary','elite','legendary'];const top=unlocked.length-1;return [unlocked[Math.max(0,top-2)],unlocked[Math.max(0,top-1)],unlocked[top]]}
+function canChallenge(boss,level=teamLevel(),mode=raidMode()){
+ if(!boss)return false;
+ if(mode!=='cooperative'&&(boss.tier==='legendary'||boss.tier==='mythical'||boss.secretRoom))return false;
+ if(boss.secretRoom)return mode==='cooperative';
+ const rule=raidTiers(mode)[boss.tier];
+ return !!rule&&level>=rule.level&&(!boss.mode||boss.mode===mode);
+}
+function bossTierChoices(level,mode=raidMode()){
+ const tiers=raidTiers(mode),unlocked=Object.keys(tiers).filter(k=>tiers[k].level<=level&&(mode==='cooperative'||(k!=='legendary'&&k!=='mythical')));
+ if(mode==='cooperative'&&level>=12)return ['ordinary','legendary','mythical'];
+ if(mode==='cooperative'&&level>=8)return ['ordinary','elite','legendary'];
+ const top=unlocked.length-1;
+ return [unlocked[Math.max(0,top-2)],unlocked[Math.max(0,top-1)],unlocked[top]];
+}
 const normalBossIds=[1,4,7,10,13,16,19,25,27,29,32,35,37,39,41,43,46,48,50,52,54,56,58,60,63,66,69,72,74,77,79,81,83,84,86,88,90,92,95,96,98,100,102,104,108,109,111,116,118,120,129,133,147,152,155,158,161,163,165,170,172,175,179,183,187,194,200,201,204,216,220,223,228,246,252,255,258,263,265,270,273,280,283,285,287,290,293,296,298,300,304,307,309,315,318,320,322,325,328,331,333,339,341,343,345,347,349,353,355,360,361,363,371,374];
 const strongBossIds=[18,26,28,34,36,38,45,49,55,57,62,65,68,71,73,76,78,80,82,85,87,89,91,94,97,99,101,103,106,107,110,112,121,123,125,126,127,128,130,131,134,135,136,139,141,142,143,154,157,160,181,186,196,197,208,212,214,227,229,232,237,241,254,257,260,282,306,310,321,330,334,350,359,362,365,392,395,405,407,409,411,419,426,429,430,448,450,452,454,460,461,462,464,466,467,468,470,471,472,473,474,475,476,477,478];
 const eliteBossIds=[59,149,248,289,373,376,445,635,637,706,784,887,901,998,475,671];
-function buildBoss(sp,p,mode=raidMode()){const stats=(p.stats||[]).reduce((v,x)=>v+(x.base_stat||0),0)||420,tier=bossTier(sp,stats),rule=raidTiers(mode)[tier];if(!rule)return null;const ratio=Math.max(0,Math.min(1,(stats+pokemonBaseHP(p)*1.5-380)/480)),hp=Math.round(rule.hp[0]+(rule.hp[1]-rule.hp[0])*ratio);return {mode,evolutionDepth:sp.evolves_from_species?1:0,id:sp.id,name:ko(sp),types:p.types.map(t=>t.type.name),rarity:rule.label,stars:bossStars(tier,mode),tier,requiredLevel:rule.level,hp,first:rule.first,interval:rule.interval,attack:rule.attack,tries:rule.tries,catchBase:rule.catchBase,catchAim:rule.catchAim}}
-async function loadBossOfTier(tier,seen,mode=raidMode()){const candidates=tier==='ordinary'?normalBossIds:tier==='strong'?strongBossIds:tier==='elite'?eliteBossIds:tier==='mythical'?mythicalCandidates:rareIds.filter(n=>!mythicalCandidates.includes(n));for(const id of shuffled(candidates).filter(id=>!seen.has(id)).slice(0,24)){seen.add(id);try{const sp=await get('pokemon-species/'+id),p=await get(sp.varieties.find(v=>v.is_default).pokemon.url),boss=buildBoss(sp,p,mode);if(boss?.tier===tier){if(typeof getCatchEvolutionDepth==='function')boss.evolutionDepth=await getCatchEvolutionDepth(sp);return boss}}catch{}}throw Error('보스 정보를 불러오지 못했어요.')}
+function buildBoss(sp,p,mode=raidMode()){const stats=(p.stats||[]).reduce((v,x)=>v+(x.base_stat||0),0)||420,tier=bossTier(sp,stats);if(mode!=='cooperative'&&(tier==='legendary'||tier==='mythical'))return null;const rule=raidTiers(mode)[tier];if(!rule)return null;const ratio=Math.max(0,Math.min(1,(stats+pokemonBaseHP(p)*1.5-380)/480)),hp=Math.round(rule.hp[0]+(rule.hp[1]-rule.hp[0])*ratio);return {mode,evolutionDepth:sp.evolves_from_species?1:0,id:sp.id,name:ko(sp),types:p.types.map(t=>t.type.name),rarity:rule.label,stars:bossStars(tier,mode),tier,requiredLevel:rule.level,hp,first:rule.first,interval:rule.interval,attack:rule.attack,tries:rule.tries,catchBase:rule.catchBase,catchAim:rule.catchAim}}
+async function loadBossOfTier(tier,seen,mode=raidMode()){if(mode!=='cooperative'&&(tier==='legendary'||tier==='mythical'))throw Error('전설·환상 보스는 2인 협동 전용이에요.');const candidates=tier==='ordinary'?normalBossIds:tier==='strong'?strongBossIds:tier==='elite'?eliteBossIds:tier==='mythical'?mythicalCandidates:rareIds.filter(n=>!mythicalCandidates.includes(n));for(const id of shuffled(candidates).filter(id=>!seen.has(id)).slice(0,24)){seen.add(id);try{const sp=await get('pokemon-species/'+id),p=await get(sp.varieties.find(v=>v.is_default).pokemon.url),boss=buildBoss(sp,p,mode);if(boss?.tier===tier){if(typeof getCatchEvolutionDepth==='function')boss.evolutionDepth=await getCatchEvolutionDepth(sp);return boss}}catch{}}throw Error('보스 정보를 불러오지 못했어요.')}
 async function loadBossOptions(level,mode=raidMode()){const seen=new Set(),result=[];const choices=bossTierChoices(level,mode);for(let i=0;i<choices.length;i++){const b=await loadBossOfTier(choices[i],seen,mode);b.stars=Math.min(3,Math.max(1,i+1));result.push(b)}return result}
 const TIER_POWER={ordinary:1,strong:1.15,elite:1.35,legendary:1.6,mythical:1.75};
-function raidAttackPower(level,power,strength=1,monLevel=1,attackScale=1,tier='ordinary'){const l=Math.max(0,Number(level||1)-1),ml=Math.max(0,Number(monLevel||1)-1),scale=1+Math.min(.65,.025*Math.min(l,20)+.008*Math.max(0,l-20)),growth=1+Math.min(1.1,.05*Math.min(ml,20)+.012*Math.max(0,ml-20)),st=Math.max(.85,Math.min(1.25,.85+(Math.max(.8,Math.min(1.6,Number(strength)||1))-.8)*.5)),tune=clampScale(attackScale,0.7,1.6);return Math.max(1,Math.round((10+Math.min(6,Math.max(0,Number(power)||0)))*scale*st*growth*tune*(TIER_POWER[tier]||1)*trainerBenefits(level).attackBonus))}
+function raidAttackPower(level,power,strength=1,monLevel=1,attackScale=1,tier='ordinary'){const l=Math.max(0,Number(level||1)-1),ml=Math.max(0,Number(monLevel||1)-1),scale=1+Math.min(.65,.025*Math.min(l,20)+.008*Math.max(0,l-20)),growth=1+Math.min(1.1,.05*Math.min(ml,20)+.012*Math.max(0,ml-20)),st=Math.max(.85,Math.min(1.25,.85+(Math.max(.8,Math.min(1.6,Number(strength)||1))-.8)*.5)),tune=clampScale(attackScale,0.5,2.2);return Math.max(1,Math.round((10+Math.min(6,Math.max(0,Number(power)||0)))*scale*st*growth*tune*(TIER_POWER[tier]||1)*trainerBenefits(level).attackBonus))}
 function raidHealth(level,baseHP=60,monLevel=1,tier='ordinary'){const base=75+Math.min(80,(Number(baseHP)||60)*.45)+Math.min(40,Math.max(0,Number(level||1)-1)*2)+Math.min(100,Math.max(0,Number(monLevel||1)-1)*4);return Math.round(Math.max(90,base*(1+((TIER_POWER[tier]||1)-1)*.55)+trainerBenefits(level).hpBonus))}
 function computeAdjustedBossHp(boss,partiesByRole,roles){
- const stars=Math.max(1,Math.min(3,Number(boss.stars)||bossStars(boss.tier,boss.mode||'cooperative')));
- const coop=(roles||[]).length>1;
- const targetHits=coop?(stars===1?7:stars===2?10.5:15):(stars===1?4.5:stars===2?6.5:9);
+ const coop=(roles||[]).length>1,mode=coop?'cooperative':'solo';
+ const modeBal=effectiveRaidBalance(mode,roles);
+ const stars=Math.max(1,Math.min(3,Number(boss.stars)||bossStars(boss.tier,mode)));
+ // Secret Legendary Room: challenging but winnable when both kids work hard (~16-18 combined answers).
+ const targetHits=boss.secretRoom?16.5:(coop?(stars===1?7:stars===2?10.5:15):(stars===1?4.5:stars===2?6.8:10.2));
  const hits=[],refs=[];
  for(const r of roles){
-  const prof=profile(r),aScale=roleTuning(r).attackScale,party=partiesByRole[r]||[];
+  const prof=profile(r),aScale=roleTuning(r).attackScale*modeBal.playerAttackScale,party=partiesByRole[r]||[];
   for(const m of party){
    const move=m.moves?.[0]||{type:'normal',power:60},aff=effectiveness(move.type,boss.types);
    const atk=raidAttackPower(prof.level,m.power||0,m.strength||1,m.monLevel||1,aScale,m.tier||'ordinary')*Math.max(.8,Math.min(1.2,(move.power||60)/60));
@@ -1318,7 +2344,10 @@ function computeAdjustedBossHp(boss,partiesByRole,roles){
  const avgRefDmg=refs.length?refs.reduce((s,x)=>s+x,0)/refs.length:14;
  const ratio=Math.max(0.5,avgPartyDmg/Math.max(1,avgRefDmg));
  const effectiveHit=avgRefDmg*Math.pow(ratio,0.55)*1.15;
- return Math.max(60,Math.round(effectiveHit*targetHits));
+ let hp=Math.round(effectiveHit*targetHits*modeBal.bossHpScale);
+ // Prevent high-level solo players from trivially 1-shotting low-tier bosses while keeping solo ordinary friendly.
+ if(!coop&&stars===1)hp=Math.max(hp,Math.round(avgPartyDmg*3.0*modeBal.bossHpScale));
+ return Math.max(60,hp);
 }
 function activeMon(role){const p=battle?.players?.[role];if(p?.party?.length){return p.party[p.activeIndex||0]||p.party[0]}return battle?.team?.[role]||null}
 function swapPartyMon(role,idx){
@@ -1332,7 +2361,7 @@ function swapPartyMon(role,idx){
 }
 async function ensureBossOptions(){if(previewBusy||bossOptions.length)return;previewBusy=true;const ticket=session;try{const options=await loadBossOptions(teamLevel(),raidMode());if(ticket===session&&root){bossOptions=options;previewError=''}}catch(e){if(ticket===session)previewError='보스 정보를 불러오지 못했어요.'}finally{if(ticket===session){previewBusy=false;if(root?.querySelector('.raidBossBoard'))renderLobby()}}}
 async function details(m,boss=previewBoss){const id=m.id;if(!detailCache.has(id))detailCache.set(id,(async()=>{const p=await pokemonInfo(id),t=p.types.map(x=>x.type.name);const settled=await Promise.allSettled((p.moves||[]).slice(0,12).map(x=>raidMoveInfo(x.move.url)));let moves=settled.flatMap(x=>x.status==='fulfilled'&&x.value.power>0?[{name:ko(x.value),type:x.value.type.name,power:x.value.power,damageClass:x.value.damage_class?.name}]:[]);if(!moves.length)moves=[{name:'기본 공격',type:t[0],power:40}];return {types:t,moves,strength:pokemonStrength(p),baseHP:pokemonBaseHP(p),tier:await raidMonTier(p,id)}})().catch(e=>{detailCache.delete(id);throw e}));const d=await detailCache.get(id);const rank=x=>(boss?effectiveness(x.type,boss.types):1)*Math.max(30,x.power)*(d.types.includes(x.type)?1.2:1);const moves=[...d.moves].sort((a,b)=>(boss?effectiveness(b.type,boss.types)-effectiveness(a.type,boss.types):0)||rank(b)-rank(a));const best=moves[0],second=moves.find(x=>x!==best&&(!boss||effectiveness(x.type,boss.types)>=effectiveness(best.type,boss.types)))||best;return {...m,types:d.types,moves:[best,second],strength:d.strength,baseHP:d.baseHP,tier:d.tier}}
-async function startRaid(){const roles=raidRoles(),mode=raidMode();if(busy||!previewBoss||!roles.length||!roles.every(r=>selectedParty(r).length&&ready[r]))return;if(!canChallenge(previewBoss)){alert('아직 도전 레벨이 부족해요.');previewBoss=null;selected={};ready={};renderLobby();return}const chosenByRole={};for(const r of roles){const roster=profile(r).roster,list=selectedParty(r).slice(0,3).map(sel=>sel.practice?sel:roster.find(m=>m.id===sel.id)||null);if(!list.length||list.some(m=>!m)){alert('보유 목록이 바뀌었어요. 출전 몬스터를 다시 선택하세요.');selected={};ready={};renderLobby();return}chosenByRole[r]=list}busy=true;const ticket=++session,boss=previewBoss;const body=shell('레이드 준비');body.append($r('h2','',boss.name+'에게 도전!'));root.append(body);try{
+async function startRaid(){const roles=raidRoles(),mode=raidMode();if(busy||!previewBoss||!roles.length||!roles.every(r=>selectedParty(r).length&&ready[r]))return;if(!canChallenge(previewBoss,teamLevel(),mode)||(previewBoss.secretRoom&&(mode!=='cooperative'||roles.length<2))){alert(previewBoss.secretRoom?'비밀 전설의 방은 두 아이가 함께 도전해야 해요.':mode!=='cooperative'&&['legendary','mythical'].includes(previewBoss.tier)?'전설·환상 보스는 2인 협동 전용이에요.':'아직 도전 레벨이 부족해요.');previewBoss=null;selected={};ready={};renderLobby();return}const chosenByRole={};for(const r of roles){const roster=profile(r).roster,list=selectedParty(r).slice(0,3).map(sel=>sel.practice?sel:roster.find(m=>m.id===sel.id)||null);if(!list.length||list.some(m=>!m)){alert('보유 목록이 바뀌었어요. 출전 몬스터를 다시 선택하세요.');selected={};ready={};renderLobby();return}chosenByRole[r]=list}busy=true;const ticket=++session,boss=previewBoss;const body=shell('레이드 준비');body.append($r('h2','',boss.name+'에게 도전!'));root.append(body);try{
  const partiesByRole={};
  for(const r of roles){
   const prof=profile(r),detList=await Promise.all(chosenByRole[r].map(m=>details(m,boss)));
@@ -1340,11 +2369,12 @@ async function startRaid(){const roles=raidRoles(),mode=raidMode();if(busy||!pre
  }
  if(!root||session!==ticket)return;
  if(roles.every(r=>partiesByRole[r].every(m=>effectiveness(m.moves[0].type,boss.types)===0))){busy=false;ready={};alert('보스에게 공격이 통하지 않아요. 상성이 좋은 몬스터로 바꿔 주세요.');renderLobby();return}
- const adjustedHp=computeAdjustedBossHp(boss,partiesByRole,roles),battleBoss={...boss,hp:adjustedHp,stars:boss.stars||bossStars(boss.tier,mode)};
- const cScale=counterScaleFor(roles),firstMs=Math.round(boss.first*cScale),intervalMs=Math.round(boss.interval*cScale),now=Date.now();
- battle={id:uid(),roles,mode,boss:battleBoss,hp:adjustedHp,team:Object.fromEntries(roles.map(r=>[r,partiesByRole[r][0]])),players:{},study:{},spokenTypes:new Set(),last:null,phase:'battle',comboCount:0,firstMs,intervalMs,untilAttack:firstMs,lastTick:now,attackCount:0,weakenNext:false};
- for(const r of roles){const lead=partiesByRole[r][0];battle.players[r]={correct:0,energy:trainerBenefits(profile(r).level).energy,party:partiesByRole[r],activeIndex:0,hp:lead.hp,maxHp:lead.maxHp,streak:0,input:'',q:freshQuestion(r,null,mode),qAt:now,locked:false,feedback:'',capture:0,wrong:0,keyGroup:0}}
- busy=false;sound('special');renderBattle();startAttacks();maybeAutoSpeak(roles[0]);
+ const modeBal=effectiveRaidBalance(mode,roles);
+ const adjustedHp=computeAdjustedBossHp(boss,partiesByRole,roles),battleBoss={...boss,hp:adjustedHp,stars:perceivedBossStars(boss,mode,modeBal)};
+ const cScale=counterScaleFor(roles)*modeBal.counterScale,firstMs=Math.round(boss.first*cScale),intervalMs=Math.round(boss.interval*cScale),now=Date.now();
+ battle={id:uid(),roles,mode,modeBal,secretRoom:!!boss.secretRoom,minCorrect:boss.secretRoom?4:3,boss:battleBoss,hp:adjustedHp,team:Object.fromEntries(roles.map(r=>[r,partiesByRole[r][0]])),players:{},study:{},spokenTypes:new Set(),last:null,phase:'battle',comboCount:0,firstMs,intervalMs,untilAttack:firstMs,lastTick:now,attackCount:0,weakenNext:false};
+ for(const r of roles){const lead=partiesByRole[r][0];battle.players[r]={correct:0,energy:trainerBenefits(profile(r).level).energy,party:partiesByRole[r],activeIndex:0,hp:lead.hp,maxHp:lead.maxHp,streak:0,input:'',q:freshQuestion(r,null,mode),qAt:now,locked:false,feedback:'',capture:0,wrong:0,recogFail:0,recogUncertain:0,keyGroup:0}}
+ busy=false;sound(battle.secretRoom?'vault':'special');renderBattle();startAttacks();maybeAutoSpeak(roles[0]);
  }catch(e){if(root&&session===ticket){busy=false;ready={};alert('레이드 준비 실패: '+(e.message||'인터넷 연결 확인'));renderLobby()}}}
 function effectiveness(type,bossTypes){const row=typeof attackChart!=='undefined'?attackChart[type]:null;const map=Object.fromEntries((row||'').split(' ').filter(Boolean).map(x=>x.split(':')));return bossTypes.reduce((v,t)=>v*Number(map[t]??1),1)}
 function damageFor(base,affinity,charged=false,combo=false){if(affinity===0)return 0;const mult=affinity>=4?2.4:affinity>=2?1.6:affinity;return Math.max(1,Math.round(base*mult*(charged?1.35:1)+(combo?4:0)))}
@@ -1387,7 +2417,7 @@ function flyAttack(from,to,label,move,type,special,onImpact,extraFx=false){const
 function playerImage(role){return root?.querySelector('[data-player="'+role+'"] .raidPlayerHead .raidArt')}
 function bossImage(){return root?.querySelector('.raidBoss>.raidArt')}
 function updateLife(role){const p=battle.players[role],card=root?.querySelector('[data-player="'+role+'"]');if(card){card.querySelector('.raidPlayerHPFill').style.width=(100*p.hp/p.maxHp)+'%';card.querySelector('.raidPlayerHPText').textContent='♥ '+p.hp+'/'+p.maxHp;card.classList.toggle('raidLowHP',p.hp/p.maxHp<=.25)}}
-function bossAttack(){if(!battle||battle.phase!=='battle'||battle.finishing||battle.counterPending)return;const current=battle;current.counterPending=true;const t=battle.boss.types[battle.attackCount++%battle.boss.types.length],hits=[];let finished=0;const boss=root?.querySelector('.raidBossEffect');if(boss)boss.textContent=(types[t]||t)+' 반격!';const roles=battleRoles();for(const role of roles){const p=current.players[role],m=activeMon(role),mult=effectiveness(t,m.types),partyCount=p.party?.length||1,partyScale=partyCount>=3?1:partyCount===2?0.86:0.72,dmg=mult===0?0:Math.min(34,Math.max(1,Math.round(((current.boss.attack||9)+Math.min(3,Math.floor(current.attackCount/3)))*mult*partyScale)));flyAttack(bossImage(),playerImage(role),'✦',(types[t]||t)+' 반격',t,false,color=>{if(current.finishing||current.hp===0)return;p.hp=Math.max(0,p.hp-dmg);if(p.party?.length){const slot=p.party[p.activeIndex||0];if(slot)slot.hp=p.hp;if(p.hp<=0&&slot){slot.fainted=true;const nextIdx=p.party.findIndex(x=>!x.fainted&&x.hp>0);if(nextIdx>=0){p.activeIndex=nextIdx;const nextMon=p.party[nextIdx];current.team[role]=nextMon;p.hp=nextMon.hp;p.maxHp=nextMon.maxHp;p.feedback=slot.name+' 기절! '+nextMon.name+' 출전!';hits.push(NAMES[role]+' '+slot.name+'→'+nextMon.name);refreshPlayer(role,false)}else{hits.push(NAMES[role]+' 전원 기절!')}}else{const reason=mult===0?immunityReason(t,m.types):'';hits.push(NAMES[role]+(dmg?' −'+dmg+' (×'+mult+')':' 방어 성공! '+(reason||'면역')))}}else{const reason=mult===0?immunityReason(t,m.types):'';hits.push(NAMES[role]+(dmg?' −'+dmg+' (×'+mult+')':' 방어 성공! '+(reason||'면역')))}updateLife(role);floatHit(playerImage(role),color,dmg?'−'+dmg:'방어!');sound('hit');if(++finished===roles.length){current.counterPending=false;current.effect=(types[t]||t)+' 반격! '+hits.join(' · ');if(boss?.isConnected)boss.textContent=current.effect;const teamDead=r=>{const pl=current.players[r];return pl.party?.length?pl.party.every(x=>x.fainted||x.hp<=0):pl.hp<=0};if(roles.some(teamDead)){current.phase='failed';stopRaidAiChecks();stopAttacks();flushStudy(current);awardTraining(false);setTimeout(()=>{if(battle===current&&current.phase==='failed')renderFailure()},450)}}})}}
+function bossAttack(){if(!battle||battle.phase!=='battle'||battle.finishing||battle.counterPending)return;const current=battle;current.counterPending=true;const t=battle.boss.types[battle.attackCount++%battle.boss.types.length],hits=[];let finished=0;const boss=root?.querySelector('.raidBossEffect');if(boss)boss.textContent=(types[t]||t)+' 반격!';const roles=battleRoles(),modeBal=current.modeBal||effectiveRaidBalance(current.mode||(roles.length===1?'solo':'cooperative'),roles),atkScale=(modeBal.bossAttackScale||1)*(current.secretRoom?1.08:1);for(const role of roles){const p=current.players[role],m=activeMon(role),mult=effectiveness(t,m.types),partyCount=p.party?.length||1,partyScale=partyCount>=3?1:partyCount===2?0.86:0.72,dmg=mult===0?0:Math.min(45,Math.max(1,Math.round(((current.boss.attack||9)+Math.min(3,Math.floor(current.attackCount/3)))*mult*partyScale*atkScale)));flyAttack(bossImage(),playerImage(role),'✦',(types[t]||t)+' 반격',t,false,color=>{if(current.finishing||current.hp===0)return;p.hp=Math.max(0,p.hp-dmg);if(p.party?.length){const slot=p.party[p.activeIndex||0];if(slot)slot.hp=p.hp;if(p.hp<=0&&slot){slot.fainted=true;const nextIdx=p.party.findIndex(x=>!x.fainted&&x.hp>0);if(nextIdx>=0){p.activeIndex=nextIdx;const nextMon=p.party[nextIdx];current.team[role]=nextMon;p.hp=nextMon.hp;p.maxHp=nextMon.maxHp;p.feedback=slot.name+' 기절! '+nextMon.name+' 출전!';hits.push(NAMES[role]+' '+slot.name+'→'+nextMon.name);refreshPlayer(role,false)}else{hits.push(NAMES[role]+' 전원 기절!')}}else{const reason=mult===0?immunityReason(t,m.types):'';hits.push(NAMES[role]+(dmg?' −'+dmg+' (×'+mult+')':' 방어 성공! '+(reason||'면역')))}}else{const reason=mult===0?immunityReason(t,m.types):'';hits.push(NAMES[role]+(dmg?' −'+dmg+' (×'+mult+')':' 방어 성공! '+(reason||'면역')))}updateLife(role);floatHit(playerImage(role),color,dmg?'−'+dmg:'방어!');sound('hit');if(++finished===roles.length){current.counterPending=false;current.effect=(types[t]||t)+' 반격! '+hits.join(' · ');if(boss?.isConnected)boss.textContent=current.effect;const teamDead=r=>{const pl=current.players[r];return pl.party?.length?pl.party.every(x=>x.fainted||x.hp<=0):pl.hp<=0};if(roles.some(teamDead)){current.phase='failed';stopRaidAiChecks();stopAttacks();flushStudy(current);awardTraining(false);setTimeout(()=>{if(battle===current&&current.phase==='failed')renderFailure()},450)}}})}}
 
 function renderFailure(){stopRaidAiChecks();const boss=battle.boss,body=shell('레이드 실패');body.append($r('h2','','체력이 모두 떨어졌어요!'),art(boss),$r('p','',battleRoles().map(r=>NAMES[r]+' ♥ '+battle.players[r].hp+'/'+battle.players[r].maxHp+(battle.players[r].trainingXp?' · 출전 경험치 +'+battle.players[r].trainingXp:'')).join(' · ')),button('다시 도전',()=>{battle=null;previewBoss=boss;raidSelecting=true;selected={};ready={};renderLobby()},'raidPrimary'),button('레이드 메뉴',()=>{battle=null;raidSelecting=false;renderLobby()}));body.classList.add('raidFailure');root.append(body)}
 function drawJamoWord(q,p,inlineInk=null){const wrap=$r('div','raidWord');let slot=null;for(const [i,ch] of [...q.word].entries()){if(i!==q.target){wrap.append($r('div','raidFullSyllable',ch));continue}const grid=$r('div','raidJamoGrid');grid.style.gridTemplateAreas=q.task.areas.join(' ');grid.style.gridTemplateColumns=q.task.columns;grid.style.gridTemplateRows=q.task.rows;for(const part of q.task.parts){const el=$r('span','raidJamoPart'+(part.missing?' raidJamoBlank':''),part.missing?(JOIN_KEYS[p.input]||p.input):part.text);el.style.gridArea=part.area;if(part.missing){slot=el;el.setAttribute('aria-label','빈칸');if(inlineInk){el.textContent='';el.classList.add('raidInlineBlank');el.append(inlineInk)}}grid.append(el)}wrap.append(grid)}return {wrap,update:()=>{if(slot&&!inlineInk)slot.textContent=JOIN_KEYS[p.input]||p.input}}}
@@ -1555,14 +2585,14 @@ function clearInkState(p){p.ink=null;p.inkReview=null;p.inkOk=null;p.inkHistory=
 function undoInkStroke(role){if(!battle||battle.phase!=='battle')return;const p=battle.players[role];if(!p||p.locked||!Array.isArray(p.ink))return;if(!Array.isArray(p.inkHistory))p.inkHistory=[];while(p.inkHistory.length){const idx=p.inkHistory.pop();if(p.ink[idx]?.length){p.ink[idx].pop();if(p.inkReview)p.inkReview[idx]=null;if(p.inkOk)p.inkOk[idx]=null;p.feedback='';refreshPlayer(role);return}}for(let i=p.ink.length-1;i>=0;i--){if(p.ink[i]?.length&&!p.inkOk?.[i]){p.ink[i].pop();if(p.inkReview)p.inkReview[i]=null;p.feedback='';refreshPlayer(role);return}}}
 function handwritingPad(role,p,traceChars=null){const expected=traceChars||handwritingExpected(p.q,p),wrap=$r('div','raidInkPad'+(traceChars?' raidTracePad':''));if(!p.ink||p.ink.length!==expected.length)p.ink=expected.map(()=>[]);if(!p.inkReview||p.inkReview.length!==expected.length)p.inkReview=expected.map(()=>null);if(!p.inkOk||p.inkOk.length!==expected.length)p.inkOk=expected.map(()=>null);if(!Array.isArray(p.inkHistory))p.inkHistory=[];wrap.style.setProperty('--ink-count',expected.length);expected.forEach((_,i)=>{const guide=traceChars?traceChars[i]:null,c=$r('canvas','raidInkCell'+(guide?' raidTraceCell':''));c.width=c.height=160;c.dataset.inkIndex=String(i);if(guide)c.dataset.traceGuide=String(guide);c.setAttribute('aria-label',guide?guide+' 따라 쓰기':(i+1)+'번째 글자 쓰기');if(p.inkReview[i]==='ok')c.classList.add('raidInkCellOk');else if(p.inkReview[i]==='wrong')c.classList.add('raidInkCellWrong');if(p.checking)c.classList.add('raidInkCellChecking');const strokes=p.ink[i];drawInk(c,strokes,guide);let active=null;const pt=e=>{const b=c.getBoundingClientRect();return [Math.max(0,Math.min(160,(e.clientX-b.left)*160/b.width)),Math.max(0,Math.min(160,(e.clientY-b.top)*160/b.height))]};c.onpointerdown=e=>{if(p.locked||active!==null)return;e.preventDefault();active=e.pointerId;p.inkReview[i]=null;p.inkOk[i]=null;c.classList.remove('raidInkCellOk','raidInkCellWrong');strokes.push([pt(e)]);p.inkHistory.push(i);try{c.setPointerCapture(active)}catch{}drawInk(c,strokes,guide)};c.onpointermove=e=>{if(active!==e.pointerId||p.locked)return;e.preventDefault();strokes.at(-1).push(pt(e));drawInk(c,strokes,guide)};c.onpointerup=c.onpointercancel=e=>{if(e.pointerId===active){active=null;e.preventDefault()}};wrap.append(c)});return wrap}
 
-function raidWaitState(role){if(!battle||battle.phase!=='battle')return null;const roles=battleRoles(),p=battle.players[role],otherRole=roles.find(r=>r!==role),other=otherRole?battle.players[otherRole]:null;if(!p||!other)return null;if(battle.finishing&&p.correct>=3)return {kind:'finish',badge:'🔥 마지막 협동 마무리 · 정상 진행',title:NAMES[otherRole]+'의 마무리를 기다려요!',feedback:'친구의 마무리를 기다려요!',sub:'오류가 아니에요! '+NAMES[role]+' 3/3 완료 · '+NAMES[otherRole]+' '+Math.min(3,other.correct)+'/3 · 끝까지 응원해 줘요!',selfRole:role,otherRole,selfCount:p.correct,otherCount:other.correct};if(p.correct>=other.correct+3){const diff=p.correct-other.correct;return {kind:'gap',badge:'⏳ 협동 대기 중 · 정상 진행 ('+diff+'문제 차이)',title:NAMES[otherRole]+'의 공격을 기다려요!',feedback:'다른 친구의 공격을 기다려요!',sub:'오류가 아니에요! '+NAMES[otherRole]+'가 1문제 맞히면 바로 다시 공격할 수 있어요!',selfRole:role,otherRole,selfCount:p.correct,otherCount:other.correct}}return null}
+function raidWaitState(role){if(!battle||battle.phase!=='battle')return null;const roles=battleRoles(),p=battle.players[role],otherRole=roles.find(r=>r!==role),other=otherRole?battle.players[otherRole]:null;if(!p||!other)return null;const need=battle.minCorrect||3;if(battle.finishing&&p.correct>=need)return {kind:'finish',badge:'🔥 마지막 협동 마무리 · 정상 진행',title:NAMES[otherRole]+'의 마무리를 기다려요!',feedback:'친구의 마무리를 기다려요!',sub:'오류가 아니에요! '+NAMES[role]+' '+need+'/'+need+' 완료 · '+NAMES[otherRole]+' '+Math.min(need,other.correct)+'/'+need+' · 끝까지 응원해 줘요!',selfRole:role,otherRole,selfCount:p.correct,otherCount:other.correct};if(p.correct>=other.correct+3){const diff=p.correct-other.correct;return {kind:'gap',badge:'⏳ 협동 대기 중 · 정상 진행 ('+diff+'문제 차이)',title:NAMES[otherRole]+'의 공격을 기다려요!',feedback:'다른 친구의 공격을 기다려요!',sub:'오류가 아니에요! '+NAMES[otherRole]+'가 1문제 맞히면 바로 다시 공격할 수 있어요!',selfRole:role,otherRole,selfCount:p.correct,otherCount:other.correct}}return null}
 function buildWaitOverlay(wait){const overlay=$r('div','raidWaitOverlay');overlay.dataset.waitKind=wait.kind;overlay.setAttribute('role','alert');overlay.setAttribute('aria-live','polite');const banner=$r('div','raidWaitBanner');const badge=$r('span','raidWaitBadge',wait.badge),title=$r('strong','raidWaitTitle',wait.title),score=$r('div','raidWaitScore');score.append($r('span','raidWaitChip raidWaitSelf',NAMES[wait.selfRole]+' '+wait.selfCount+'개'),$r('span','raidWaitVs','VS'),$r('span','raidWaitChip raidWaitOther',NAMES[wait.otherRole]+' '+wait.otherCount+'개'));const sub=$r('p','raidWaitSub',wait.sub);banner.append(badge,title,score,sub);overlay.append(banner);return overlay}
 function renderVisualCue(text){const wrap=$r('div','raidVisual'),s=String(text??'');if(!s.includes('□')){wrap.textContent=s;return wrap}const parts=s.split('□');parts.forEach((part,idx)=>{if(part)wrap.append(document.createTextNode(part));if(idx<parts.length-1)wrap.append($r('span','raidBlankBox','□'))});return wrap}
 function feedbackNode(text){const msg=text||' ';const kind=/정답|추가 공격|성공|잘 골랐/.test(msg)?'success':/다시|오답|인식:|또렷|따라 써|통하지/.test(msg)?'wrong':/기다려|먼저|빈칸|확인 중/.test(msg)?'warn':'info';const el=$r('p','raidFeedback raidFeedback_'+kind,msg);el.setAttribute('aria-live','polite');return el}
 function playerPanel(role){
- const p=battle.players[role],m=activeMon(role),card=$r('div','raidPlayer');card.dataset.player=role;const wait=raidWaitState(role);
+ const p=battle.players[role],m=activeMon(role),card=$r('div','raidPlayer');card.dataset.player=role;const wait=raidWaitState(role),need=battle.minCorrect||3;
  const head=$r('div','raidPlayerHead');const identity=$r('div','raidPlayerIdentity');identity.append($r('span','',NAMES[role]+' · '+m.name+' Lv.'+(m.monLevel||1)));
- head.append(art(m),identity,$r('strong','',battleRoles().length===1?'정답 '+p.correct+'개':'협동 '+Math.min(3,p.correct)+' / 3'));card.append(head);
+ head.append(art(m),identity,$r('strong','',battleRoles().length===1?'정답 '+p.correct+'개':'협동 '+Math.min(need,p.correct)+' / '+need));card.append(head);
  if(p.party?.length>1){
   const strip=$r('div','raidPartyStrip');
   p.party.forEach((pm,idx)=>{
@@ -1581,12 +2611,14 @@ function playerPanel(role){
  const questionBox=$r('div','raidQuestion'),questionTop=$r('div','raidQuestionTop');
  const modeBadge=$r('span','raidModeBadge',inTrace?'✏️ 따라 써요':useHand?'✍️ 써 봐요':q.choiceOnly?'👆 골라요':'⌨ 입력해요');
  questionTop.append($r('strong','',q.title),modeBadge);
+ if(q.secretBoost)questionTop.append($r('span','raidSecretBoostBadge','🗝️ 도전 +'+q.secretBoost+'단계'));
  const spoken=q.memory&&p.memoryRevealed?{text:'방금 본 그림 순서를 골라요.',lang:'ko-KR'}:raidQuestionSpeech(q,useHand,inTrace);
  if(spoken.text){const listen=tap('🔊 듣기',()=>{if(battle?.phase==='battle'&&battle.players[role]?.q===q)say(spoken.text,spoken.lang,role,q)},'raidListen');listen.setAttribute('aria-label','문제 듣기');questionTop.append(listen)}
  questionBox.append(questionTop);
  if(inTrace)questionBox.append($r('small','raidExampleHint','연한 회색 글자 위를 선으로 따라 써 보세요!'));
  else if(q.example)questionBox.append($r('small','raidExampleHint',q.example));
- if(q.typeKey==='math:clock'&&q.clockHour){const cw=$r('div','raidClockWrap');cw.innerHTML=buildClockSvg(q.clockHour);questionBox.append(cw)}
+ if(q.typeKey==='math:clock'&&q.clockHour){const cw=$r('div','raidClockWrap');cw.innerHTML=buildClockSvg(q.clockHour,q.clockMinute||0);questionBox.append(cw)}
+ if(q.svgVisual){const sw=$r('div','raidSvgCue');sw.innerHTML=q.svgVisual;questionBox.append(sw)}
  if(q.emoji)questionBox.append($r('div','raidEmojiCue',q.emoji));
  let updateInput;
  if(q.memory&&!p.memoryRevealed&&!inTrace){questionBox.append(renderVisualCue(q.visual),tap('기억했어요!',()=>{if(!p.locked){p.memoryRevealed=true;refreshPlayer(role)}},'raidPrimary'));card.append(questionBox);const footer=$r('div','raidPlayerFooter');footer.append(tap('↪ 넘기기',()=>skipRaidQuestion(role),'raidSkip'));card.append(footer);return card}
@@ -1627,12 +2659,12 @@ function playerPanel(role){
  if(q.groups&&!q.keyboard){const tabs=$r('div','raidKeyTabs');q.groups.forEach((g,i)=>{const t=tap(g.name,()=>{p.keyGroup=i;for(const [j,b] of [...tabs.children].entries())b.classList.toggle('active',j===i);renderKeys()});t.classList.toggle('active',i===(p.keyGroup||0));tabs.append(t)});keyboard.append(tabs)}keyboard.append(keypad);renderKeys();card.append(keyboard);
  const footer=$r('div','raidPlayerFooter'),actions=$r('div','raidActions');actions.append(tap('⌫ 지우기',()=>{if(!p.locked){p.input=q.choiceOnly?'':p.input.slice(0,-1);updateInput()}}),tap('↪ 넘기기',()=>skipRaidQuestion(role),'raidSkip'),tap('⚔ 공격',()=>submit(role),'raidPrimary'));footer.append(feedbackNode(p.feedback||(wait?wait.feedback:' ')),actions);card.append(footer);if(wait)card.append(buildWaitOverlay(wait));return card
 }
-function skipRaidQuestion(role,automatic=false){if(!battle||battle.phase!=='battle')return;const p=battle.players[role];if(!p||p.locked)return;stopRaidAiChecks(role);recordStudyAttempt(battle,role,p,{skipped:true,autoSkip:automatic});stopRaidSpeech(role,p.q);p.q=freshQuestion(role,p.q,undefined,true);p.tracePhase=false;p.traceChars=null;p.traceUsed=false;p.tracePassed=false;p.memoryRevealed=false;p.qAt=Date.now();clearInkState(p);p.input='';p.wrong=0;p.keyGroup=0;p.shift=false;p.feedback=automatic?'다음 문제로 넘어갔어요.':'새 문제!';refreshPlayer(role)}
+function skipRaidQuestion(role,automatic=false){if(!battle||battle.phase!=='battle')return;const p=battle.players[role];if(!p||p.locked)return;stopRaidAiChecks(role);recordStudyAttempt(battle,role,p,{skipped:true,autoSkip:automatic});stopRaidSpeech(role,p.q);p.q=freshQuestion(role,p.q,undefined,true);p.tracePhase=false;p.traceChars=null;p.traceUsed=false;p.tracePassed=false;p.memoryRevealed=false;p.qAt=Date.now();clearInkState(p);p.input='';p.wrong=0;p.recogFail=0;p.recogUncertain=0;p.keyGroup=0;p.shift=false;p.feedback=automatic?'다음 문제로 넘어갔어요.':'새 문제!';refreshPlayer(role)}
 function refreshPlayer(role,attack=false){const old=root?.querySelector('[data-player="'+role+'"]');if(old)old.replaceWith(playerPanel(role));const boss=root?.querySelector('.raidBoss');if(boss&&attack){boss.querySelector('.raidBossHP>div').style.width=(battle.hp/battle.boss.hp*100)+'%';boss.querySelector('.raidBossHP+strong').textContent=battle.hp+' / '+battle.boss.hp;boss.querySelector('.raidBossEffect').textContent=battle.effect||'';boss.classList.remove('raidHit','raidCounter');void boss.offsetWidth;boss.classList.add('raidHit');if(battle.counter)boss.classList.add('raidCounter');boss.dataset.hit=battle.hitType||'normal'}}
-function renderBattle(){if(!root||!battle)return;const body=shell('협동 전투');const layout=$r('div','raidBattle');const boss=$r('div','raidBoss'),stars=battle.boss.stars||bossStars(battle.boss.tier),rare=bossRarityTag(battle.boss.tier);boss.append($r('small','',starLabel(stars)+(rare?' · '+rare:'')),$r('h2','',battle.boss.name),art(battle.boss));const meter=$r('div','raidBossHP'),fill=$r('div');fill.style.width=(battle.hp/battle.boss.hp*100)+'%';meter.append(fill);boss.append(meter,$r('strong','',battle.hp+' / '+battle.boss.hp),$r('p','','타입 '+battle.boss.types.map(t=>types[t]||t).join(' · ')));const fx=$r('div','raidBossEffect',battle.effect||(battleRoles().length===1?'문제를 풀고 공격해요!':'두 아이 모두 문제를 풀어요!'));boss.append(fx,$r('div','raidBossClock','⚠ 다음 반격 '+Math.ceil(battle.untilAttack/1000)+'초'));if(battle.effect){boss.classList.add('raidHit');boss.dataset.hit=battle.hitType||'normal'}if(battleRoles().length===1)layout.append(boss,playerPanel(battleRoles()[0]));else layout.append(playerPanel('dohu'),boss,playerPanel('minhu'));body.append(layout);root.append(body)}
+function renderBattle(){if(!root||!battle)return;const body=shell('협동 전투');if(battle.secretRoom)body.classList.add('raidSecretBattle');const layout=$r('div','raidBattle');const boss=$r('div','raidBoss'+(battle.secretRoom?' raidSecretBoss':'')),stars=battle.boss.stars||perceivedBossStars(battle.boss,battle.mode,battle.modeBal),rare=battle.secretRoom?'🗝️ 비밀 전설의 방':bossRarityTag(battle.boss.tier);boss.append($r('small','',starLabel(stars)+(rare?' · '+rare:'')),$r('h2','',battle.boss.name),art(battle.boss));const meter=$r('div','raidBossHP'),fill=$r('div');fill.style.width=(battle.hp/battle.boss.hp*100)+'%';meter.append(fill);boss.append(meter,$r('strong','',battle.hp+' / '+battle.boss.hp),$r('p','','타입 '+battle.boss.types.map(t=>types[t]||t).join(' · ')));const fx=$r('div','raidBossEffect',battle.effect||(battle.secretRoom?'✨ 두 명이 힘을 합쳐 비밀 전설을 이겨 내요!':battleRoles().length===1?'문제를 풀고 공격해요!':'두 아이 모두 문제를 풀어요!'));boss.append(fx,$r('div','raidBossClock','⚠ 다음 반격 '+Math.ceil(battle.untilAttack/1000)+'초'));if(battle.effect){boss.classList.add('raidHit');boss.dataset.hit=battle.hitType||'normal'}if(battleRoles().length===1)layout.append(boss,playerPanel(battleRoles()[0]));else layout.append(playerPanel('dohu'),boss,playerPanel('minhu'));body.append(layout);root.append(body)}
 function inkAnswerToInput(q,result){return q.sizes?(q.keyboard==='ko'?expandKeys(jamo(result)):jamo(result)):(q.task||q.jamoPool)&&q.keyboard==='ko'?expandKeys(result):result}
 function answersEqual(q,input){return q.caseSensitive?input===q.answer:String(input).toLowerCase()===String(q.answer).toLowerCase()}
-function finalizeSubmit(role,useHand){if(!battle||battle.phase!=='battle')return;const roles=battleRoles(),p=battle.players[role];if(!p||!roles.includes(role)||p.locked)return;if(!p.tracePassed&&!p.input){p.feedback='먼저 입력해요.';refreshPlayer(role);return}if(!p.tracePassed&&!answersEqual(p.q,p.input)){p.streak=0;p.energy=0;p.wrong=(p.wrong||0)+1;if(p.wrong>=3){skipRaidQuestion(role,true);return}if(useHand){const expected=handwritingExpected(p.q,p),readChars=[...(p.inkRead||'')];if(expected.length>1&&Array.isArray(p.ink)&&p.ink.length===expected.length){if(!p.inkReview||p.inkReview.length!==expected.length)p.inkReview=expected.map(()=>null);if(!p.inkOk||p.inkOk.length!==expected.length)p.inkOk=expected.map(()=>null);const retry=[];for(let i=0;i<expected.length;i++){const ok=(readChars[i]||'').toLowerCase()===expected[i].toLowerCase();if(ok){p.inkReview[i]='ok';p.inkOk[i]=expected[i]}else{p.inkReview[i]='wrong';p.inkOk[i]=null;p.ink[i]=[];retry.push(i+1)}}p.inkHistory=(p.inkHistory||[]).filter(idx=>!retry.includes(idx+1));p.feedback='인식: '+(p.inkRead||'?')+' · '+(retry.length?retry.join(', ')+'번째 칸만 다시 써요':'다시 해 볼까요?')+' ('+p.wrong+'/3)'}else{clearInkState(p);p.ink=expected.map(()=>[]);p.inkReview=expected.map(()=>'wrong');p.feedback=(p.inkRead==='?'?'조금 더 또렷하게 써 볼까요? ':'인식: '+p.inkRead+' · 다시 해 볼까요? ')+'('+p.wrong+'/3)'}}else{p.feedback='다시 해 볼까요? ('+p.wrong+'/3)'}p.input='';p.keyGroup=0;p.shift=false;refreshPlayer(role);return}
+function finalizeSubmit(role,useHand){if(!battle||battle.phase!=='battle')return;const roles=battleRoles(),p=battle.players[role];if(!p||!roles.includes(role)||p.locked)return;if(!p.tracePassed&&!p.input){p.feedback='먼저 입력해요.';refreshPlayer(role);return}if(!p.tracePassed&&!answersEqual(p.q,p.input)){p.streak=0;p.energy=0;p.wrong=(p.wrong||0)+1;if(useHand){const rText=String(p.inkRead||'');if(!rText||rText.includes('?'))p.recogFail=(p.recogFail||0)+1;else p.recogUncertain=(p.recogUncertain||0)+1}if(p.wrong>=3){skipRaidQuestion(role,true);return}if(useHand){const expected=handwritingExpected(p.q,p),readChars=[...(p.inkRead||'')];if(expected.length>1&&Array.isArray(p.ink)&&p.ink.length===expected.length){if(!p.inkReview||p.inkReview.length!==expected.length)p.inkReview=expected.map(()=>null);if(!p.inkOk||p.inkOk.length!==expected.length)p.inkOk=expected.map(()=>null);const retry=[];for(let i=0;i<expected.length;i++){const ok=(readChars[i]||'').toLowerCase()===expected[i].toLowerCase();if(ok){p.inkReview[i]='ok';p.inkOk[i]=expected[i]}else{p.inkReview[i]='wrong';p.inkOk[i]=null;p.ink[i]=[];retry.push(i+1)}}p.inkHistory=(p.inkHistory||[]).filter(idx=>!retry.includes(idx+1));p.feedback='인식: '+(p.inkRead||'?')+' · '+(retry.length?retry.join(', ')+'번째 칸만 다시 써요':'다시 해 볼까요?')+' ('+p.wrong+'/3)'}else{clearInkState(p);p.ink=expected.map(()=>[]);p.inkReview=expected.map(()=>'wrong');p.feedback=(p.inkRead==='?'?'조금 더 또렷하게 써 볼까요? ':'인식: '+p.inkRead+' · 다시 해 볼까요? ')+'('+p.wrong+'/3)'}}else{p.feedback='다시 해 볼까요? ('+p.wrong+'/3)'}p.input='';p.keyGroup=0;p.shift=false;refreshPlayer(role);return}
  if(!p.tracePassed&&p.q.link&&!p.q.linkStage){const link=p.q.link;stopRaidSpeech(role,p.q);p.q={...p.q,linkStage:2,title:'첫 알파벳은?',visual:link.emoji+' '+link.word.toUpperCase(),answer:link.word[0].toUpperCase(),keys:smallKeys(link.word[0].toUpperCase(),EKEY.map(x=>x.toUpperCase()),4),prompt:'방금 고른 영어 단어의 첫 알파벳을 골라요.',caseSensitive:true,choiceOnly:true};p.input='';p.feedback='1단계 정답! 첫 글자까지 맞히면 추가 공격!';refreshPlayer(role);sound('special');return}
  if(!p.tracePassed&&p.q.trace&&!p.tracePhase&&traceTarget(p.q)){
   stopRaidSpeech(role,p.q);
@@ -1647,25 +2679,27 @@ function finalizeSubmit(role,useHand){if(!battle||battle.phase!=='battle')return
  const m=activeMon(role);if(m){m.attacked=true;m.attacks=(m.attacks||0)+1}
  p.energy=Math.min(100,p.energy+34);const charged=p.energy===100;if(charged)p.energy=0;
  const move=m.moves[charged&&m.moves.length>1?1:0],otherRecent=roles.length>1&&battle.last&&battle.last.role!==role&&Date.now()-battle.last.at<3500;
- const affinity=effectiveness(move.type,battle.boss.types),base=raidAttackPower(profile(role).level,m.power,m.strength,m.monLevel,roleTuning(role).attackScale,m.tier)*Math.max(.8,Math.min(1.2,move.power/60));
+ const modeBal=battle.modeBal||effectiveRaidBalance(battle.mode||(roles.length===1?'solo':'cooperative'),roles);
+ const affinity=effectiveness(move.type,battle.boss.types),base=raidAttackPower(profile(role).level,m.power,m.strength,m.monLevel,roleTuning(role).attackScale*(modeBal.playerAttackScale||1),m.tier)*Math.max(.8,Math.min(1.2,move.power/60));
  const dmg=Math.round(damageFor(base,affinity,charged,otherRecent)*(p.q.linkStage===2?1.25:1));
  const immText=affinity===0?immunityReason(move.type,battle.boss.types):'';
  battle.last={role,at:Date.now()};
+ const need=battle.minCorrect||3;
  const impact=color=>{
   p.correct++;p.streak++;p.locked=false;
-  const min=roles.length===1||roles.every(r=>battle.players[r].correct>=3);
+  const min=roles.length===1||roles.every(r=>battle.players[r].correct>=need);
   battle.hp=Math.max(0,battle.hp-dmg);
   floatHit(bossImage(),color,dmg?'−'+dmg:'면역 0');
   battle.effect=(otherRecent?'협동 필살기! · ':charged?'강화 기술! · ':'')+move.name+' −'+dmg+' · ×'+affinity+(immText?' ('+immText+')':affinity>1?' 효과적!':'');
   battle.hitType=move.type;
   p.feedback=immText?immText:'정답! '+move.name;
-  clearInkState(p);p.input='';p.wrong=0;p.keyGroup=0;p.shift=false;
+  clearInkState(p);p.input='';p.wrong=0;p.recogFail=0;p.recogUncertain=0;p.keyGroup=0;p.shift=false;
   p.q=freshQuestion(role,p.q);p.memoryRevealed=false;p.qAt=Date.now();
   sound(charged||otherRecent?'special':'hit');
-  if(battle.hp===0&&!min){battle.finishing=true;stopAttacks();battle.effect='보스 체력 0! 마지막 협동 문제 · '+roles.map(r=>NAMES[r]+' '+Math.min(3,battle.players[r].correct)+'/3').join(' · ');updateAttackClock()}
+  if(battle.hp===0&&!min){battle.finishing=true;stopAttacks();battle.effect='보스 체력 0! 마지막 협동 문제 · '+roles.map(r=>NAMES[r]+' '+Math.min(need,battle.players[r].correct)+'/'+need).join(' · ');updateAttackClock()}
   if(battle.hp===0&&min){
    refreshPlayer(role,true);battle.phase='capture';stopRaidAiChecks();stopRaidSpeech();stopAttacks();flushStudy(current);awardTraining(true);
-   const winXp=roles.length===1?35:50;
+   const winXp=battle.secretRoom?70:(roles.length===1?35:50);
    for(const r of roles){battle.players[r].winXp=winXp;try{awardTrainerXp(r,'win',{xp:winXp},battle.id+'-win')}catch(e){alert('경험치를 저장하지 못했어요: '+e.message)}}
    setTimeout(()=>{if(battle===current&&current.phase==='capture')renderCapture()},450);return;
   }
@@ -1700,11 +2734,18 @@ function submit(role){if(!battle||battle.phase!=='battle')return;const roles=bat
  const useHand=!!p.q.hand&&roles.length>1&&battle.mode!=='solo';if(useHand){const offline=readInkDetail(p);if(!offline){p.feedback='빈칸에 글자를 써 주세요.';refreshPlayer(role);return}p.inkRead=offline.text;p.input=inkAnswerToInput(p.q,offline.text);if(answersEqual(p.q,p.input)){finalizeSubmit(role,true);return}const online=typeof navigator==='undefined'||navigator.onLine!==false;if(raidAiToken()&&online){const current=battle,q=p.q,inkSnapshot=p.ink.map(cell=>cell.map(s=>s.map(pt=>[pt[0],pt[1]]))),lockedCells=[...(p.inkOk||[])],ac=typeof AbortController!=='undefined'?new AbortController():null,timer=ac?setTimeout(()=>ac.abort(),RAID_AI_TIMEOUT_MS):0;p.locked=true;p.checking=true;p.aiAbort=ac;p.feedback='🤖 손글씨를 다시 확인하고 있어요…';refreshPlayer(role);updateAttackClock();return recognizeInkWithAI(q,inkSnapshot,ac?.signal).catch(()=>null).then(ai=>{if(timer)clearTimeout(timer);if(battle!==current||current.phase!=='battle'||p.q!==q)return;p.checking=false;p.locked=false;p.aiAbort=null;updateAttackClock();if(ai&&ai.cells.length===inkSnapshot.length){const merged=ai.cells.map((ch,i)=>lockedCells[i]||ch).join('');p.inkRead=merged;p.input=inkAnswerToInput(q,merged)}else{p.inkRead=offline.text;p.input=inkAnswerToInput(q,offline.text)}finalizeSubmit(role,true)})}}finalizeSubmit(role,useHand)}
 
 function raidCaptureBall(boss){const ball=typeof randomCatchBall==='function'?randomCatchBall():pick([{key:'monster',name:'몬스터볼',chance:.55},{key:'great',name:'슈퍼볼',chance:.75},{key:'ultra',name:'하이퍼볼',chance:.9}]);return typeof catchBallForEvolution==='function'?catchBallForEvolution(ball,boss.evolutionDepth||0,['legendary','mythical'].includes(boss.tier)):ball}
-function raidCaptureMax(role,p){const base=Math.min(1,p.ball.chance+trainerBenefits(profile(role).level).catchBonus);return p.boost?(typeof boostedCatchChance==='function'?Math.max(base,boostedCatchChance(base)):Math.min(.95,base+.2)):base}
+function raidCaptureMax(role,p){
+ const mode=battle?(battle.mode||(battleRoles().length===1?'solo':'cooperative')):raidMode();
+ const modeBal=battle?.modeBal||effectiveRaidBalance(mode,battle?battleRoles():raidRoles());
+ const bonus=(modeBal.catchBonus||0)+(battle?.secretRoom?0.10:0);
+ const capMax=(p.ball.chance>=1&&bonus===0)?1:0.95;
+ const base=Math.max(0.05,Math.min(capMax,p.ball.chance+trainerBenefits(profile(role).level).catchBonus+bonus));
+ return p.boost?(typeof boostedCatchChance==='function'?Math.min(capMax,Math.max(base,boostedCatchChance(base))):Math.min(capMax,base+.2)):base;
+}
 function raidAimChance(max,near){const angle=(1-Math.max(0,Math.min(1,near)))*55;return typeof catchAimChance==='function'?catchAimChance(max,angle):Math.min(1,max*(.5+.5*near)+(near>.96?.1:0))}
 function captureDone(p){return !!(p&&(p.caught||p.fled))}
 function captureCard(role){
- const p=battle.players[role],card=$r('div','raidCapture raidCaptureLane');card.dataset.captureRole=role;p.ball||=raidCaptureBall(battle.boss);
+ const p=battle.players[role],card=$r('div','raidCapture raidCaptureLane'+(battle.secretRoom?' raidSecretCapture':''));card.dataset.captureRole=role;p.ball||=raidCaptureBall(battle.boss);
  card.append($r('h2','',NAMES[role]+' · '+battle.boss.name));
  const levelUp=levelUpCard(role,p);if(levelUp)card.append(levelUp);
  const xpBits=[];if(p.winXp)xpBits.push('승리 +'+p.winXp);if(p.captureXp)xpBits.push('포획 +'+p.captureXp);if(p.trainingXp)xpBits.push('훈련 +'+p.trainingXp);
@@ -1714,7 +2755,8 @@ function captureCard(role){
  if(p.caught){
   stage.append($r('div','raidCaptureWin',p.caughtSpecial?'✨ 특별 외형 포획 성공!':'✓ 포획 성공!'));
   card.append(stage,$r('strong','','통합 목록에 저장했어요!'));
-  if(p.caughtSpecial)card.append($r('div','raidLoot','✦ 5% 확률 특별 외형 개체를 잡았어요!'));
+  if(p.caughtSpecial)card.append($r('div','raidLoot',battle.secretRoom?'✦ 비밀 성소 15% 특별 외형 개체를 잡았어요!':'✦ 5% 확률 특별 외형 개체를 잡았어요!'));
+  if(p.caughtKey)card.append($r('div','raidLoot raidLootKey','🗝️ 비밀 열쇠 +1! (함께 '+teamKeys()+'/'+SECRET_ROOM_KEY_COST+'개)'));
   if(p.reward)card.append($r('div','raidLoot','💎 행운 결정 +1'));
   return card;
  }
@@ -1740,10 +2782,12 @@ function captureCard(role){
  card.append(fire,$r('p','raidCaptureFeedback',p.captureFeedback||'가운데에 맞춰 던져요!'));return card;
 }
 function refreshCapture(role){if(!root||!battle)return;const old=root?.querySelector('[data-capture-role="'+role+'"]');if(old)old.replaceWith(captureCard(role));if(battleRoles().every(r=>captureDone(battle.players[r]))&&!root.querySelector('.raidEnd'))root.querySelector('.raidContent').append(button('레이드 결과 · 다시 출전',()=>{battle=null;previewBoss=null;bossOptions=[];selected={};ready={};raidSelecting=false;renderLobby()},'raidPrimary raidEnd'))}
-function renderCapture(){stopAttacks();const body=shell('레이드 승리 · 각자 포획');body.classList.add('raidCaptureScreen');const layout=$r('div','raidRosterGrid raidCaptureGrid');for(const role of battleRoles())layout.append(captureCard(role));body.append(layout);root.append(body)}
+function renderCapture(){stopAttacks();const body=shell('레이드 승리 · 각자 포획');body.classList.add('raidCaptureScreen');if(battle?.secretRoom)body.classList.add('raidSecretRoomTheme');const layout=$r('div','raidRosterGrid raidCaptureGrid');for(const role of battleRoles())layout.append(captureCard(role));body.append(layout);root.append(body)}
 function capture(role,near){
  if(!battle||battle.phase!=='capture')return;
- const p=battle.players[role];if(!p||!battleRoles().includes(role)||captureDone(p)||p.capturing)return;
+ const roles=battleRoles(),mode=battle.mode||(roles.length===1?'solo':'cooperative');
+ if(mode!=='cooperative'&&['legendary','mythical'].includes(battle.boss?.tier))return;
+ const p=battle.players[role];if(!p||!roles.includes(role)||captureDone(p)||p.capturing)return;
  const current=battle;p.ball||=raidCaptureBall(current.boss);
  const chance=raidAimChance(raidCaptureMax(role,p),near);
  if(p.boost&&!spendFor(role)){p.boost=false;p.captureFeedback='행운 결정이 부족해요.';refreshCapture(role);return}
@@ -1757,10 +2801,11 @@ function capture(role,near){
   if(success){
    try{
     p.reward=Math.random()<.125+trainerBenefits(profile(role).level).lootBonus;
-    const isSpecial=Math.random()<0.05;
-    const capXp=battleRoles().length===1?20:35;
-    awardTrainerXp(role,'caught',{mon:cleanMon(battle.boss),route:'raid',xp:capXp,reward:p.reward,...(isSpecial?{special:true}:{})},battle.id+'-capture');
-    p.caught=true;p.caughtSpecial=isSpecial;p.captureXp=capXp;p.captureFeedback='포획 성공!';sound('special');
+    const isSpecial=Math.random()<(battle.secretRoom?0.15:0.05);
+    const gotKey=!battle.secretRoom&&Math.random()<SECRET_KEY_DROP_RAID;
+    const capXp=battle.secretRoom?50:(roles.length===1?20:35);
+    awardTrainerXp(role,'caught',{mon:cleanMon(battle.boss),route:'raid',xp:capXp,reward:p.reward,...(isSpecial?{special:true}:{}),...(gotKey?{key:true}:{})},battle.id+'-capture');
+    p.caught=true;p.caughtSpecial=isSpecial;p.caughtKey=gotKey;p.captureXp=capXp;p.captureFeedback='포획 성공!';sound('special');
    }catch(e){p.capture--;p.captureFeedback='저장 공간을 확인하고 다시 시도해 주세요.'}
   }else{
    const left=battle.boss.tries-p.capture;
@@ -1772,5 +2817,5 @@ function capture(role,near){
  },1250);
 }
 const accountMain=document.querySelector('#familyAccount');if(accountMain)accountMain.onclick=openSettings;applyDeviceMode();
-window.FamilyRaid={deviceMode,deviceKind,raidTitle,activeRole,parentMode,openSettings,open,openCollection,offerLegacy,collectionFor,itemsFor,captureFor,spendFor,legacyCaught,legacyEvolved,project,validEvent,question,effectiveness};
+window.FamilyRaid={deviceMode,deviceKind,raidTitle,activeRole,parentMode,openSettings,open,openCollection,offerLegacy,collectionFor,itemsFor,keysFor,teamKeys,captureFor,spendFor,legacyCaught,legacyEvolved,project,validEvent,question,effectiveness};
 })();
