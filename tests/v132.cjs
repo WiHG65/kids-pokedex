@@ -19,7 +19,7 @@ function createGet({failCatalog=false,failAll=false}={}){
 }
 (async()=>{
  const fixture=createGet(),C=makeClient(null,new Map(),{get:fixture.get}),a=C.api;
- assert.equal(a.APP_VERSION,132);
+ assert(a.APP_VERSION>=132);
  assert.equal(a.SECRET_ROOM_GMAX_CHANCE,0.30);
  const catalog=await a.secretRoomGmaxCatalog();assert.equal(catalog.length,2);await a.secretRoomGmaxCatalog();assert.equal(fixture.count(),1);
  const boss=await a.loadSecretRoomGmaxBoss(new Set([G2]),true);assert.equal(boss.id,G1);

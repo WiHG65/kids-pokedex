@@ -7,7 +7,7 @@ const $r=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.classNa
 const button=(text,fn,cls='')=>{const b=$r('button',cls,text);b.type='button';b.onclick=fn;return b};
 const uid=()=>crypto.randomUUID?.()||Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
 const read=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))||f}catch{return f}};
-const APP_VERSION=132;
+const APP_VERSION=133;
 // Extensible age-stage curriculum registry (2019 개정 누리과정 · 2022 개정 초등 교육과정 참고 자체 세부 단계).
 const CURRICULUM_AGES=[3,4,5,6,7,8];
 const STAGE_STEPS=[{step:1,name:'기초'},{step:2,name:'중간'},{step:3,name:'심화'}];
@@ -1445,7 +1445,7 @@ function lockZoom(){const meta=document.querySelector('meta[name="viewport"]');i
 function independentScroll(host){
  const touches=new Map(),suppress=new Map();
  const cooperative=()=>!host.classList.contains('raidSolo')&&(host.classList.contains('raidBattleScreen')||host.classList.contains('raidSelectionScreen')||host.classList.contains('raidEntryMode'));
- const sel='.raidKeys,.raidRosterList,.raidPlayer,.raidSplitPaneBody,.raidWardrobePanel,.raidUnifiedList';
+ const sel='.raidPlayerWork,.raidKeys,.raidRosterList,.raidPlayer,.raidSplitPaneBody,.raidWardrobePanel,.raidUnifiedList';
  host.addEventListener('pointerdown',e=>{if(!cooperative()||e.pointerType!=='touch'||e.target.closest?.('.raidInkCell,.raidCaptureOrb'))return;let el=e.target.closest?.(sel);while(el&&el.scrollHeight<=el.clientHeight+1)el=el.parentElement?.closest?.(sel);if(el){suppress.delete(el);touches.set(e.pointerId,{el,y:e.clientY,x:e.clientX,top:el.scrollTop,drag:false})}},true);
  host.addEventListener('pointermove',e=>{const t=touches.get(e.pointerId);if(!t)return;const dy=e.clientY-t.y;if(!t.drag&&Math.abs(dy)>8&&Math.abs(dy)>=Math.abs(e.clientX-t.x)){t.drag=true;t.el.dataset.dragging='1';try{t.el.setPointerCapture(e.pointerId)}catch{}}if(t.drag){e.preventDefault();t.el.scrollTop=t.top-dy}},true);
  const done=e=>{const t=touches.get(e.pointerId);if(!t)return;touches.delete(e.pointerId);if(t.drag){delete t.el.dataset.dragging;suppress.set(t.el,Date.now()+350);e.preventDefault();e.stopImmediatePropagation();setTimeout(()=>sortRoster(t.el),360)}};
@@ -2645,8 +2645,8 @@ function renderVisualCue(text){const wrap=$r('div','raidVisual'),s=String(text??
 function feedbackNode(text){const msg=text||' ';const kind=/정답|추가 공격|성공|잘 골랐/.test(msg)?'success':/다시|오답|인식:|또렷|따라 써|통하지/.test(msg)?'wrong':/기다려|먼저|빈칸|확인 중/.test(msg)?'warn':'info';const el=$r('p','raidFeedback raidFeedback_'+kind,msg);el.setAttribute('aria-live','polite');return el}
 function playerPanel(role){
  const p=battle.players[role],m=activeMon(role),card=$r('div','raidPlayer');card.dataset.player=role;const wait=raidWaitState(role),need=battle.minCorrect||3;
- const head=$r('div','raidPlayerHead');const identity=$r('div','raidPlayerIdentity');identity.append($r('span','',NAMES[role]+' · '+m.name+' Lv.'+(m.monLevel||1)));
- head.append(art(m),identity,$r('strong','',battleRoles().length===1?'정답 '+p.correct+'개':'협동 '+Math.min(need,p.correct)+' / '+need));card.append(head);
+ const work=$r('div','raidPlayerWork');card.append(work);const head=$r('div','raidPlayerHead');const identity=$r('div','raidPlayerIdentity');identity.append($r('span','',NAMES[role]+' · '+m.name+' Lv.'+(m.monLevel||1)));
+ head.append(art(m),identity,$r('strong','',battleRoles().length===1?'정답 '+p.correct+'개':'협동 '+Math.min(need,p.correct)+' / '+need));work.append(head);
  if(p.party?.length>1){
   const strip=$r('div','raidPartyStrip');
   p.party.forEach((pm,idx)=>{
@@ -2656,9 +2656,9 @@ function playerPanel(role){
    sb.append($r('span','raidPartyNum',String(idx+1)),$r('span','raidPartyName',pm.name),$r('small','raidPartyHp',dead?'기절':pm.hp+'/'+pm.maxHp));
    strip.append(sb);
   });
-  card.append(strip);
+  work.append(strip);
  }
- const energy=$r('div','raidEnergy');energy.append($r('small','raidChargeText','⚡ '+p.energy+'%'));const meter=$r('div','raidMeter'),fill=$r('div','raidChargeFill');fill.style.width=p.energy+'%';meter.append(fill);energy.append(meter);const life=$r('div','raidEnergy raidLife'),lifeText=$r('small','raidPlayerHPText','♥ '+p.hp+'/'+p.maxHp),hpBar=$r('div','raidMeter'),hpFill=$r('div','raidPlayerHPFill');hpFill.style.width=(100*p.hp/p.maxHp)+'%';hpBar.append(hpFill);life.append(lifeText,hpBar);card.append(life,energy);
+ const energy=$r('div','raidEnergy');energy.append($r('small','raidChargeText','⚡ '+p.energy+'%'));const meter=$r('div','raidMeter'),fill=$r('div','raidChargeFill');fill.style.width=p.energy+'%';meter.append(fill);energy.append(meter);const life=$r('div','raidEnergy raidLife'),lifeText=$r('small','raidPlayerHPText','♥ '+p.hp+'/'+p.maxHp),hpBar=$r('div','raidMeter'),hpFill=$r('div','raidPlayerHPFill');hpFill.style.width=(100*p.hp/p.maxHp)+'%';hpBar.append(hpFill);life.append(lifeText,hpBar);work.append(life,energy);
  card.classList.toggle('raidLowHP',p.hp/p.maxHp<=.25);if(wait){card.classList.add('raidPlayerWaiting');card.dataset.waiting=wait.kind}
  const q=p.q,inTrace=!!p.tracePhase,useHand=!inTrace&&!!q.hand&&battleRoles().length>1&&battle?.mode!=='solo';
  card.classList.add(inTrace?'raidModeTrace':useHand?'raidModeWrite':'raidModeSelect');
@@ -2675,7 +2675,7 @@ function playerPanel(role){
  if(q.svgVisual){const sw=$r('div','raidSvgCue');sw.innerHTML=q.svgVisual;questionBox.append(sw)}
  if(q.emoji)questionBox.append($r('div','raidEmojiCue',q.emoji));
  let updateInput;
- if(q.memory&&!p.memoryRevealed&&!inTrace){questionBox.append(renderVisualCue(q.visual),tap('기억했어요!',()=>{if(!p.locked){p.memoryRevealed=true;refreshPlayer(role)}},'raidPrimary'));card.append(questionBox);const footer=$r('div','raidPlayerFooter');footer.append(tap('↪ 넘기기',()=>skipRaidQuestion(role),'raidSkip'));card.append(footer);return card}
+ if(q.memory&&!p.memoryRevealed&&!inTrace){questionBox.append(renderVisualCue(q.visual),tap('기억했어요!',()=>{if(!p.locked){p.memoryRevealed=true;refreshPlayer(role)}},'raidPrimary'));work.append(questionBox);const footer=$r('div','raidPlayerFooter');footer.append(tap('↪ 넘기기',()=>skipRaidQuestion(role),'raidSkip'));card.append(footer);return card}
  const inlineInk=(useHand&&role==='minhu'&&!!q.task)||(inTrace&&!!q.task);
  if(inTrace&&q.task){
   const v=drawJamoWord(q,p,handwritingPad(role,p,p.traceChars));questionBox.append(v.wrap);updateInput=()=>{};
@@ -2697,10 +2697,10 @@ function playerPanel(role){
   const visNode=renderVisualCue(q.memory?'어떤 순서였나요?':q.visual);if(q.caseCue)visNode.classList.add('raidCaseCue');questionBox.append(visNode);
   const answer=$r('div','raidAnswer',p.input||'?');questionBox.append(answer);updateInput=()=>answer.textContent=p.input||'?';
  }
- card.append(questionBox);
+ work.append(questionBox);
  if(useHand||inTrace){
   if(useHand)questionTop.firstChild.textContent+=' · 손글씨';
-  if(!inlineInk){const ink=handwritingPad(role,p,inTrace?p.traceChars:null);card.append(ink)}
+  if(!inlineInk){const ink=handwritingPad(role,p,inTrace?p.traceChars:null);work.append(ink)}
   const footer=$r('div','raidPlayerFooter'),actions=$r('div','raidActions raidHandActions');
   const undoBtn=tap('↩ 획취소',()=>undoInkStroke(role)),eraseBtn=tap('⌫ 지우기',()=>{if(!p.locked){clearInkState(p);p.input='';p.feedback='';refreshPlayer(role)}}),skipBtn=tap('↪ 넘기기',()=>skipRaidQuestion(role),'raidSkip'),attackBtn=tap(p.checking?'⏳ 확인 중…':'⚔ 공격',()=>submit(role),'raidPrimary');
   if(p.checking){undoBtn.disabled=eraseBtn.disabled=skipBtn.disabled=attackBtn.disabled=true}
@@ -2710,7 +2710,7 @@ function playerPanel(role){
  const keyboard=$r('div','raidKeyboard'),keypad=$r('div','raidKeys'+(q.keyboard?' raidQwerty':q.choiceOnly?' raidChoiceKeys':q.keys.length<=10?' raidKeysCompact':''));
  function inputKey(key){if(p.locked||battle.phase!=='battle')return;if(q.fullWord){if(p.input.length<q.answer.length)p.input+=key}else if(q.keyboard==='ko'&&(q.task||q.jamoPool)){p.input=q.answer.length===1?key:(p.input.length<q.answer.length?p.input+key:key)}else if(q.task||(!q.sizes&&q.keys!==NKEY))p.input=key;else if(p.input.length<(q.sizes?q.sizes.reduce((a,b)=>a+b,0):2))p.input+=key;updateInput();if(p.shift){p.shift=false;renderKeys()}}
  function renderKeys(){keypad.replaceChildren();if(q.keyboard){const rows=q.keyboard==='en'?EN_ROWS:p.shift?KO_SHIFT:KO_ROWS;rows.forEach((row,i)=>{const line=$r('div','raidQwertyRow');if(q.keyboard==='ko'&&i===2){const shift=tap('⇧',()=>{p.shift=!p.shift;renderKeys()},'raidShift raidKey');shift.setAttribute('aria-label','쌍자음과 ㅒ·ㅖ');shift.setAttribute('aria-pressed',String(!!p.shift));line.append(shift)}for(const key of row)line.append(tap(key,()=>inputKey(key),'raidKey'));keypad.append(line)})}else{const keys=q.groups?q.groups[p.keyGroup||0].keys:q.keys;for(const key of keys)keypad.append(tap(key,()=>inputKey(key),'raidKey'))}keypad.scrollTop=0}
- if(q.groups&&!q.keyboard){const tabs=$r('div','raidKeyTabs');q.groups.forEach((g,i)=>{const t=tap(g.name,()=>{p.keyGroup=i;for(const [j,b] of [...tabs.children].entries())b.classList.toggle('active',j===i);renderKeys()});t.classList.toggle('active',i===(p.keyGroup||0));tabs.append(t)});keyboard.append(tabs)}keyboard.append(keypad);renderKeys();card.append(keyboard);
+ if(q.groups&&!q.keyboard){const tabs=$r('div','raidKeyTabs');q.groups.forEach((g,i)=>{const t=tap(g.name,()=>{p.keyGroup=i;for(const [j,b] of [...tabs.children].entries())b.classList.toggle('active',j===i);renderKeys()});t.classList.toggle('active',i===(p.keyGroup||0));tabs.append(t)});keyboard.append(tabs)}keyboard.append(keypad);renderKeys();work.append(keyboard);
  const footer=$r('div','raidPlayerFooter'),actions=$r('div','raidActions');actions.append(tap('⌫ 지우기',()=>{if(!p.locked){p.input=q.choiceOnly?'':p.input.slice(0,-1);updateInput()}}),tap('↪ 넘기기',()=>skipRaidQuestion(role),'raidSkip'),tap('⚔ 공격',()=>submit(role),'raidPrimary'));footer.append(feedbackNode(p.feedback||(wait?wait.feedback:' ')),actions);card.append(footer);if(wait)card.append(buildWaitOverlay(wait));return card
 }
 function skipRaidQuestion(role,automatic=false){if(!battle||battle.phase!=='battle')return;const p=battle.players[role];if(!p||p.locked)return;stopRaidAiChecks(role);recordStudyAttempt(battle,role,p,{skipped:true,autoSkip:automatic});stopRaidSpeech(role,p.q);p.q=freshQuestion(role,p.q,undefined,true);p.tracePhase=false;p.traceChars=null;p.traceUsed=false;p.tracePassed=false;p.memoryRevealed=false;p.qAt=Date.now();clearInkState(p);p.input='';p.wrong=0;p.recogFail=0;p.recogUncertain=0;p.keyGroup=0;p.shift=false;p.feedback=automatic?'다음 문제로 넘어갔어요.':'새 문제!';refreshPlayer(role)}
