@@ -1,9 +1,10 @@
 # 도후·민후 포켓몬도감 — 개발 지침
 
-- 작업 전 `HANDOFF.md`를 읽고 현재 main과 버전, Worker 배포 상태를 확인한다.
+- 작업 전 `HANDOFF.md`, `CURRICULUM.md`(학습 문제 출제 기준), `ARCHITECTURE.md`(모듈 구조·전역 계약·캐시 정책)를 읽고 현재 main과 버전, Worker 배포 상태를 확인한다.
+- 새 기능·문제 유형·UI 스타일을 추가하기 전에 기존 모듈·헬퍼·CSS(`raid.js`, `js/ai-analysis.js`, `raid.css`, `index.html`)를 재사용할 수 있는지 먼저 확인해 중복 구현을 방지한다.
 - 사용자 요청으로 업데이트할 때마다 `HANDOFF.md`에 변경 내용, 데이터 호환성, 테스트 결과, 미완료 사항 및 배포 절차를 같은 커밋으로 갱신한다.
 - 기존 개인 포획·진화·강화·아이템 기록과 계정 연결을 절대 임의로 삭제하거나 초기화하지 않는다. 저장 구조의 변경은 기존 데이터 호환 및 병합 테스트를 먼저 한다.
 - 아이별 데이터 분리, 이벤트 ID 기반 병합과 기존 12/20자리 연결 코드 호환을 유지한다.
-- main의 GitHub Pages와 기존 수동 APK 빌드 워크플로를 유지한다. 버전은 index의 data-layout-version과 raid.css/raid.js 캐시 키를 일치시킨다.
-- API 키, 로그인 PIN, Cloudflare 비밀값, 개인 백업 기록은 소스 또는 문서에 넣지 않는다.
-- 실제 기기·클라우드 배포 여부와 모의 테스트를 구분하여 보고한다.
+- main의 GitHub Pages와 기존 수동 APK 빌드 워크플로를 유지한다. 버전은 index의 `data-layout-version`, `APP_VERSION`, `raid.css`/`raid.js`/`js/ai-analysis.js` 캐시 키를 일치시키고 분리 스크립트 변경 시 `mobile/prepare.mjs` 번들 목록도 함께 확인한다.
+- API 키, 로그인 PIN, Cloudflare 비밀값, 개인 백업 기록, 원본 필기 이미지는 소스·문서·AI 분석 요청에 넣지 않는다.
+- 실제 기기·클라우드 배포 여부와 모의 테스트를 구분하여 보고하고, 측정하지 못한 성능 수치는 임의로 만들지 말고 `미측정` 또는 `실기기 확인 필요`로 표시한다.

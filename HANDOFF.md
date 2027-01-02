@@ -1,12 +1,62 @@
 # 도후·민후 포켓몬도감 개발 인수인계
 
-## 현재 버전: V133 (2027-01-02)
+## 현재 버전: V134 (2027-01-02)
 
 - GitHub: `WiHG65/kids-pokedex`, main
 - 웹: https://wihg65.github.io/kids-pokedex/
-- 기존 Cloudflare Worker: `pokedex-backup.khg1077.workers.dev`
-- APK: 기존 수동 GitHub Actions 빌드 유지. 별도 APK를 자동 빌드하거나 배포하지 않는다.
+- 기존 Cloudflare Worker: `pokedex-backup.khg1077.workers.dev` (V134 무변경)
+- APK: 기존 수동 GitHub Actions 빌드 유지 (`mobile/prepare.mjs`에 `js/ai-analysis.js` 포함). 별도 APK를 자동 빌드하거나 배포하지 않는다.
 - 사용자 목표: 도후(2021년 6월생 · 2027-01-01 기준 만 5세 · 기본 `5-1`), 민후(2023년 3월생 · 2027-01-01 기준 만 3세 · 기본 `3-1`)의 개인 포획과 대형 가로 태블릿 2인 협동 레이드·비밀 전설의 방. 스마트폰 기본 도감 및 기존 게임도 유지. 현재 가족용 프로젝트이며 기존 게임의 이미지 사용 권한은 별도로 확인해야 한다.
+
+## V134 — 8영역 확장 · 민후 6단계 쓰기 사다리 · 일일 Gemini AI 분석 · 전체 코드 점검 및 경량화 (2027-01-02)
+
+### 추가된 기능
+- **학습 영역 5개 → 8개 확장 (총 65유형)**: `math`(14), `hangul`(12), `english`(13), `logic`(9), `nature`(5), `safety`(4), `social`(4), `art`(4). 기존 `life:*` 6종 설정·오버라이드·통계는 `LEGACY_TYPE_ALIASES`로 무손실 호환(`life:season` → `nature:season` 등). 신규 SVG 시각 단서(`buildMathShapeSvg`, `buildArtSvg`)와 12개 신규 유형별 ≥14개 명확한 문항 추가. 공식 누리과정(5개 영역)과 앱 자체 8영역·18단계(`3-1`~`8-3`, 공식 교육과정 단계 아님)를 명확히 구분.
+- **공통 기준 문서화**: ChatGPT·Antigravity 일관성 유지를 위해 [`CURRICULUM.md`](CURRICULUM.md)(문제 출제·단계별 기준) 및 [`ARCHITECTURE.md`](ARCHITECTURE.md)(모듈 지도·전역 계약·캐시·재사용 점검표) 신설, `AGENTS.md`·`HANDOFF.md`에서 필독 지침으로 연결.
+- **민후 한글·영어 6단계 쓰기 사다리 (`3-1`~`4-3`)**: `3-1` `directTrace`(연한 회색 글자 직접 따라 쓰기, 빈칸 단독 쓰기 없음), `3-2` `choiceTrace`(선택 후 따라 쓰기), `3-3` `copyModel`(예시 보고 쓰기), `4-1` `hintWrite`(정답 미노출 힌트 쓰기), `4-2` `freeWrite`, `4-3` `wordWrite`. 영어 쓰기는 대문자 전용, `english:link` 1단계는 선택형 유지, `evaluateTrace` 관대한 기준 적용(단순 터치·극소 획·이탈은 차단), 한글 자모는 음절 빈칸 안 인라인 따라 쓰기, 실패해도 오답 카운트 미증가. 부모 설정에 유형별 `입력 방식`(`choice`/`guided`/`hand`) 오버라이드 추가.
+- **엄빠 페이지 마지막 플레이 시간(KST)**: 각 아이 이름 옆에 `도후 · MM/DD HH:MM` / `플레이 기록 없음` 표시. 실제 플레이 이벤트(`study`, `win`, `train`, `route==='raid'`인 `caught`, 로컬 학습 로그) 기준이며 동기화·앱 실행·설정 변경으로는 갱신되지 않고 **추가 서버 조회 0회**.
+- **Gemini AI 일일 맞춤 학습 분석 (`js/ai-analysis.js`)**: 한국 시간(KST) 하루 1회, 엄빠 페이지 최초 접속 시 도후(`learner_A`)·민후(`learner_B`)를 **단일 익명 요청**으로 분석(개인정보·생년월일·코드·토큰·원본 필기 이미지 미전송). 당일 기록 없으면 `deferred`, 같은 날 재접속/버튼 클릭 시 캐시 재사용(0회 추가 호출), 동시 실행 중복 방지(`inFlight`), 오류 시 게임 정상 이용 보장. `<20` 유효 표본 `hold`, `±1단계` 제한, 손글씨 인식 오류 비중 높음 시 하향 보류(`keep`), 승인 전 자동 변경 금지.
+- **AI 분석 결과 팝업 & 부모 승인**: `up`(초록)/`down`(주황)/`keep`·`hold`(중립) 색상 구분 카드 + 하단 3버튼(`추천 변경 적용`, `상세 조정`, `나중에 보기`), 엄빠 페이지 상단 `🤖 AI 학습 분석` 버튼 추가. 모달은 V133 `content.lastChild` 불변식 유지를 위해 `root`에 마운트.
+- **검증 중 발견한 버그 수정**: (1) `roleConfigCache` 키에 `recommendedAgeStage(role)` 추가(생일 경과 시 기본 권장 단계 반영), (2) `english:next` `directTrace` 시 TTS에서 `'앞'`/`'다음'` 안내 유지, (3) `freshQuestion()` `signature`/`basicSig` 대소문자 정규화로 넘기기 반복 차단, (4) 8영역 다수 선택형 환경에서도 `handRatio`/`traceRatio`가 적정 출제되도록 보정(여전히 `handEligible`/`traceEligible` 내 한정), (5) 짧은 화면(`390×460`, `390×844` 상세 조정)에서 `.raidAiSection`/`.raidAiDetailPanel` `flex:none` 및 `.raidAiCard` `width:100%`로 세로 찌그러짐 해결.
+
+### 삭제·통합 및 경량화 내역
+- 미사용 함수 제거(`raid.js`): `routeLabel`, `recognizeInk`, `readInk` (테스트 호환을 위해 `availableQuestionTypes`는 유지).
+- 미사용 레거시 CSS 제거(`raid.css`): `raidHero`, `raidCaptureBoss`, `raidPlayerHit`, `raidTraitAbility`, `raidAbilitySelect`, `raidAbilityEffect`, `raidActiveAbility`, `raidAbilityFlash`, `raidBossGrade`, `raidTypeGroup`, `raidRosterSortHint`, `raidAvatarPreviewBox` 및 미참조 `@keyframes raidPlayerDamage`, `raidTraitPulse` (-1,577 B).
+- 모듈 분리 & 지연 로딩: `js/ai-analysis.js` 분리(엄빠 설정 진입 시 동적 로드), `<script defer src="raid.js?v=134">`, `dexKoreanIndexV1` 7일 CSV 캐시, `get()` 400개 캐시+`dexApiInFlight` 중복제거, `art(m,{thumb:true})` 96×96 썸네일+`failedArtUrls`+`decoding="async"`+`loading="lazy"`, `buildCollectionBody` 48종 초과 시 36장 `DocumentFragment`+`rAF` 단계 렌더링.
+- 런타임·메모리·캔버스 최적화: `eventsSnapshotFor`/`eventsFor`, `parsedEventCache`(2,500), `profileCache`, `roleConfigCache`, `raidBalanceCache`, `study.byTypeStage` O(1) 조회, `.raidSubjectAccordion` 지연 생성(닫힌 상태 상세 카드 0개), `handwritingPad` O(1) 점/선분 증분 드로잉+`onlostpointercapture`, `inkTemplateCache` 220개 상한, `fxTimers`+`clearFxArtifacts()`(`close`/`renderCapture`/`renderFailure`).
+
+### 최적화 전후 성능 비교 (로컬 HTTP + 헤드리스 Chromium / Node 실측)
+| 항목 | 최적화 전 (`ee22b49`) | 최적화 후 (`2a2c8cc`) | 비고 |
+|---|---:|---:|---|
+| `index.html` 용량 (raw / gzip) | 204,518 B / 57,954 B | 205,301 B / 58,242 B | `get()` 캐시·7일 CSV 캐시 추가 |
+| `raid.css` 용량 (raw / gzip) | 98,411 B / 21,881 B | 96,865 B / 21,564 B | 죽은 CSS 12개·키프레임 2개 정리 (-1,546 B) |
+| `raid.js` 용량 (raw / gzip) | 404,977 B / 129,097 B | 411,943 B / 131,247 B | 캐시·지연 아코디언·FX 정리·8영역 보정 (+6,966 B) |
+| `js/ai-analysis.js` (raw / gzip) | 16,368 B / 6,196 B | 16,368 B / 6,196 B | 엄빠 설정 진입 시만 동적 로드 |
+| 초기 콜드 로드 (`coldLoadMs`) | 516.9 ms (`csv:1, local:3`) | **316.8 ms** (`csv:1, local:3`) | `defer` 적용 (-39%) |
+| 재접속 웜 로드 (`warmLoadMs`) | 288.5 ms (`csv:1, local:3`) | **224.7 ms** (`csv:0, local:3`) | 7일 CSV 캐시 적중 (-22%, 외부 CSV 0회) |
+| 레이드 진입 (`raidOpenMs`) | 95.0 ms | **71.4 ms** | -25% |
+| 부모 설정 렌더 (`settingsRenderMs`) | 369.0 ms | **125.3 ms** | 지연 아코디언 (-66%) |
+| 부모 설정 DOM 노드 수 | 6,549개 | **472개** | -92.8% |
+| 60종 통합 목록 (`collection60Ms`) | 303.2 ms | **149.9 ms** | `thumb`+`DocumentFragment`+`rAF` (-51%) |
+| JS 힙 (`usedJsHeapKB`) | 6,455 KB | **5,977 KB** | 5회 열기/닫기 후 `orphanFxNodes: 0`, `+515 KB` |
+| Node `profile('dohu')` ×50 | 105.08 ms | **17.05 ms** | 메모이제이션 (-84%) |
+| Node `renderSettings` | 67.18 ms | **25.37 ms** (`483` 노드) | -62% |
+| Node `handwritingPad` 100 move | 5,252 draw ops / 1.652 ms | **100 draw ops / 0.843 ms** | -98.1% draw ops |
+| Node `skipRaidQuestion` 평균 | 4.086 ms | **1.993 ms** | -51% |
+| Cloudflare / Gemini 요청 수 | 0 / 0 | **0 / 0** | 로컬·설정·마지막 플레이 조회 시 |
+| 실기기 터치 손글씨 반응 / 장시간 플레이 힙 | 미측정 | **미측정 / 실기기 확인 필요** | 실제 태블릿·스마트폰 확인 필요 |
+| Playwright 실시간 보스 목업 문제 교체 | 미측정 | **미측정** | Node 평균 1.993 ms로 대체 확인 |
+
+### 데이터 호환성 및 배포
+- 버전·캐시 키 일치: `data-layout-version="134"`, `APP_VERSION=134`, `raid.css?v=134`, `raid.js?v=134`, `js/ai-analysis.js?v=134`.
+- `cloud-backup/worker.js` 및 `cloud-backup/account-schema.sql` **무변경**(Worker 재배포·KV/D1 초기화 없음).
+- 기존 포획·진화·강화·경험치·플레이어 레벨·개체 레벨·특별 외형·보물상자·아이템·꾸미기·열쇠·거다이맥스·학습통계·12/20자리 코드·계정 연결 및 `life:*` 설정/통계 전부 보존.
+- 3개 기능·최적화 체크포인트 커밋(`ee22b49`, `3bd67bb`, `2a2c8cc`) 후 문서 커밋 반영. GitHub Pages 자동 배포, APK 수동 빌드 유지.
+
+### 검증 결과 및 미확인 사항
+- **Node 문법 및 회귀 테스트**: `node --check raid.js js/ai-analysis.js mobile/prepare.mjs cloud-backup/worker.js` 통과, `tests/v117.cjs`~`tests/v134.cjs` **17/17 스위트 전원 통과**.
+- **Playwright 헤드리스 Chromium 7개 뷰포트 검증** (`390×844`, `844×390`, `360×540`, `390×460`, `768×1024`, `1024×600`, `1280×800`): 콘솔/페이지 오류 0건, 가로 오버플로 0px, KST 마지막 플레이 시간(`도후 · 01/02 15:32`) 표시, 닫힌 아코디언 16개(초기 상세 카드 0개→펼침 14개+미리보기), AI 분석 모달(`up`/`down`/`keep`·`hold` 색상 및 상세 조정 패널, 3버튼 모두 화면 내 노출), 민후 따라 쓰기 하단 버튼 무잘림 확인. 스크린샷 육안 확인으로 발견한 AI 모달 세로 압축 수정 후 재검증 완료.
+- **아직 확인하지 못한 사항(실기기·실서버)**: 실제 Android/iOS 스마트폰 및 대형 태블릿의 주소창/하단 바·IME 키보드 반응, 손가락/스타일러스 다중 터치와 관대한 따라 쓰기 체감, 실기기 TTS/WebAudio, 실계정 Gemini AI 토큰 응답 품질 및 Cloudflare KV/D1 실동기화, 수동 APK 빌드/설치.
 
 ## V133 — 브라우저 비전체화면 대응 (2027-01-02)
 
@@ -20,13 +70,17 @@
 
 | 파일 | 역할 |
 |---|---|
-| index.html | 도감, AI/카메라, 퀴즈, 기존 손글씨·그림자 포획(일반 포획 비밀 열쇠 획득 알림 포함), 게임 메뉴, 버전(`133`) |
-| raid.js | 18단계(`3-1`~`8-3`) 국가 교육과정 참고 데이터 기반 학습 엔진(5개 영역·53종 문제·SVG 시각 단서·미리보기 공유 생성기), 아이별 이벤트 로그·트레이너 카드(열쇠 배지 포함)·꾸미기·보물상자, 10열쇠 비밀 전설의 방(열쇠 드롭·풀링·차감 중복방지·입장 포털 연출·+1~2단계 도전·협동 최소 4문제), 부모 설정(유형별 개별 난이도/비중/입력비율/미리보기, 1인·2인 독립 레이드 밸런스), 승인 전용 20표본 난이도 추천, 1인 전설/환상 원천 차단, 3마리 출전·교체·개체 성장 시각화, 계정 및 동기화 |
-| raid.css | 공용 태블릿 분리 패널, SVG 시각 단서(`.raidCueSvg`), 부모 설정 5영역 아코디언·미리보기·밸런스 카드, 비밀 전설의 방 금고 카드·10열쇠 포털 연출(열쇠 수렴·자물쇠·황금 섬광·양문 개방·우주 성운·보스 등장)·성소 전투 테마, 개체 성장 티어/특별 외형 효과, 반응형 레이아웃 |
-| cloud-backup/worker.js | 기존 KV 백업/레이드 이벤트 및 V117 D1 간편 로그인 API (V131 무변경) |
-| cloud-backup/account-schema.sql | 로그인 D1 테이블 초기화 (V131 무변경) |
-| tests/v117.cjs, v119.cjs, v120.cjs, v121.cjs, v122.cjs, v123.cjs, v124.cjs, v125.cjs, v126.cjs, v127.cjs, v128.cjs, v129.cjs, v130.cjs, v131.cjs | Node SQLite·KV 동기화, 1인/협동 레이드, V120~V130 회귀 테스트 및 V131 통합 테스트(18단계·만 나이 권장·53종 퍼징/단계 차등·유형별 오버라이드/비중·다중 기기 서브키 병합·승인 전용 20표본 추천·1인 전설/환상 차단·독립 레이드 밸런스·10열쇠 비밀 전설의 방·기존 데이터 보존) |
-| AGENTS.md | 업데이트마다 이 문서를 갱신하는 개발 지침 |
+| `index.html` | 도감, AI/카메라, 퀴즈, 기존 손글씨·그림자 포획, 게임 메뉴, `get()` 400개 캐시+중복제거, `dexKoreanIndexV1` 7일 CSV 캐시, `defer raid.js`, 버전(`134`) |
+| `raid.js` | 18단계(`3-1`~`8-3`) 학습 엔진(8영역·65유형·`life:*` 별칭·민후 6단계 쓰기 사다리·관대한 `evaluateTrace`), 메모이제이션 캐시, 지연 아코디언, KST 마지막 플레이 시간, AI 분석 모달 연동, O(1) 캔버스, `fxTimers` 정리, `art(m,{thumb})`·단계 렌더링, 10열쇠 비밀 전설의 방·거다이맥스, 계정 및 동기화 |
+| `raid.css` | 반응형/비전체화면 대응(V133), 분리 패널, 비밀 방 포털, V134 따라 쓰기 예시 배지 및 AI 분석 모달 스타일(죽은 레거시 12개 클래스·2개 키프레임 제거) |
+| `js/ai-analysis.js` | Gemini AI 일일 맞춤 학습 분석 지연 로드 UMD 모듈(KST 하루 1회, 단일 익명 요청, 동일 날짜 캐시, 20표본·±1단계·인식 오류 안전 가드) |
+| `mobile/prepare.mjs` | 수동 Android APK 빌드용 웹 자산 패키징 (`js/ai-analysis.js` 포함) |
+| `CURRICULUM.md` | 8영역·65유형·18단계·민후 6단계 쓰기 사다리 공통 출제 기준 |
+| `ARCHITECTURE.md` | 모듈 지도, 전역 계약, 캐싱·지연 로딩 계층, Cloudflare/Gemini 보호 정책, 재사용 점검표 |
+| `cloud-backup/worker.js` | 기존 KV 백업/레이드 이벤트 및 V117 D1 간편 로그인 API (V134 무변경) |
+| `cloud-backup/account-schema.sql` | 로그인 D1 테이블 초기화 (V134 무변경) |
+| `tests/v117.cjs` ~ `tests/v134.cjs` | Node SQLite·KV 동기화, 1인/협동 레이드, V120~V133 회귀 테스트 및 V134 통합 테스트(8영역·65유형·`life:*` 호환·민후 6단계 사다리·KST 마지막 플레이·AI 분석·지연 아코디언·FX 정리·O(1) 캔버스) |
+| `AGENTS.md` | 공통 개발 원칙 (`HANDOFF.md`·`CURRICULUM.md`·`ARCHITECTURE.md` 필독 및 재사용 점검) |
 
 ## V132 변경 사항
 
