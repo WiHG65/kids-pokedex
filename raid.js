@@ -7,7 +7,7 @@ const $r=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.classNa
 const button=(text,fn,cls='')=>{const b=$r('button',cls,text);b.type='button';b.onclick=fn;return b};
 const uid=()=>crypto.randomUUID?.()||Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
 const read=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))||f}catch{return f}};
-const APP_VERSION=131;
+const APP_VERSION=132;
 // Extensible age-stage curriculum registry (2019 개정 누리과정 · 2022 개정 초등 교육과정 참고 자체 세부 단계).
 const CURRICULUM_AGES=[3,4,5,6,7,8];
 const STAGE_STEPS=[{step:1,name:'기초'},{step:2,name:'중간'},{step:3,name:'심화'}];
@@ -340,8 +340,9 @@ const DEFAULT_AVATAR={
 };
 function cleanAvatar(role,raw){const base=DEFAULT_AVATAR[role]||DEFAULT_AVATAR.dohu,out={...base};if(raw&&typeof raw==='object')for(const k of AVATAR_KEYS)if(AVATAR_VALID[k].has(raw[k]))out[k]=raw[k];return out}
 function validAvatar(a){return !!a&&typeof a==='object'&&AVATAR_KEYS.every(k=>AVATAR_VALID[k].has(a[k]))}
-function validMon(m){return m&&Number.isInteger(m.id)&&m.id>0&&m.id<=99999&&typeof m.name==='string'&&m.name.length<=80&&(m.id<=1025||Number.isInteger(m.baseId)&&m.baseId>=1&&m.baseId<=1025&&m.mega===true)}
-function cleanMon(m){return {id:m.id,name: m.name,...(m.id>1025?{baseId:m.baseId,mega:true}:{})}}
+function validMon(m){return m&&Number.isInteger(m.id)&&m.id>0&&m.id<=99999&&typeof m.name==='string'&&m.name.length<=80&&(m.id<=1025||Number.isInteger(m.baseId)&&m.baseId>=1&&m.baseId<=1025&&m.mega===true)&&(m.gmax===undefined||m.gmax===true&&m.id>1025)}
+// mega is the legacy alternate-form marker used for old clients; gmax identifies the actual form.
+function cleanMon(m){return {id:m.id,name: m.name,...(m.id>1025?{baseId:m.baseId,mega:true,...(m.gmax===true?{gmax:true}:{})}:{})}}
 function validEvent(e){if(!e||typeof e.id!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(e.id)||!Number.isFinite(e.at))return false;
  if(e.kind==='import')return Array.isArray(e.items)&&e.items.length<=4096&&e.items.every(m=>validMon(m)&&['writing','silhouette'].includes(m.route)&&Number.isSafeInteger(m.count)&&m.count>0&&m.count<1000000);
  if(e.kind==='itemImport')return Number.isSafeInteger(e.writing)&&e.writing>=0&&e.writing<1000000&&Number.isSafeInteger(e.silhouette)&&e.silhouette>=0&&e.silhouette<1000000;
@@ -1735,20 +1736,72 @@ function renderSplitPane(role){
  if(savedTop){body.scrollTop=savedTop;const inner=body.querySelector('.raidUnifiedList');if(inner)inner.scrollTop=savedTop}
 }
 const SECRET_ROOM_BOSS_IDS=[150,151,249,250,384,483,484,487,493,643,644,716,717,791,792,800,888,889,890,1007,1008,1024];
+const SECRET_ROOM_GMAX_CHANCE=0.30;
+let secretGmaxCatalog=null;
+const formIdFromUrl=url=>Number(String(url||'').split('/').filter(Boolean).at(-1));
+async function secretRoomGmaxCatalog(){
+ if(!secretGmaxCatalog)secretGmaxCatalog=(async()=>{
+  // Reuse the existing dex's Pokemon data source; fetch form metadata once, not artwork.
+  const data=await get('pokemon?limit=2000');
+  if(!Array.isArray(data?.results))throw Error('거다이맥스 목록을 확인할 수 없어요.');
+  const seen=new Set(),forms=[];
+  for(const entry of data.results){
+   const id=formIdFromUrl(entry?.url);
+   if(!/-gmax$/.test(entry?.name||'')||!Number.isInteger(id)||id<=1025||id>99999||seen.has(id))continue;
+   seen.add(id);forms.push({id,name:entry.name});
+  }
+  if(!forms.length)throw Error('거다이맥스 목록이 없어요.');
+  return forms;
+ })().catch(e=>{secretGmaxCatalog=null;throw e});
+ return secretGmaxCatalog;
+}
+function secretRoomBossFields(boss){
+ return {...boss,secretRoom:true,stars:3,tries:6,requiredLevel:1,rarity:boss.gmax?'거다이맥스':'비밀 전설'};
+}
+async function loadSecretRoomGmaxBoss(owned,freshOnly=false){
+ const catalog=await secretRoomGmaxCatalog();
+ const candidates=[...shuffled(catalog.filter(m=>!owned.has(m.id))),...(freshOnly?[]:shuffled(catalog.filter(m=>owned.has(m.id))))];
+ for(const entry of candidates.slice(0,18)){
+  try{
+   const p=await pokemonInfo(entry.id);
+   const baseId=formIdFromUrl(p?.species?.url);
+   if(p?.id!==entry.id||p.name!==entry.name||!/-gmax$/.test(p.name)||!Number.isInteger(baseId)||baseId<1||baseId>1025)continue;
+   const sp=await get('pokemon-species/'+baseId);
+   if(sp.id!==baseId||!sp.varieties?.some(v=>v.pokemon?.name===p.name&&formIdFromUrl(v.pokemon.url)===p.id))continue;
+   const boss=buildBoss(sp,p,'cooperative');if(!boss||!boss.types.length)continue;
+   // Match other secret bosses' challenge and capture reward; the captured form is its own roster entry.
+   const rule=RAID_TIERS.legendary;
+   const name=typeof formLabel==='function'?formLabel(sp,p.name):'거다이맥스 '+ko(sp);
+   return secretRoomBossFields({...boss,id:p.id,baseId,mega:true,gmax:true,name,tier:'elite',hp:Math.round((rule.hp[0]+rule.hp[1])/2),first:rule.first,interval:rule.interval,attack:rule.attack,catchBase:rule.catchBase,catchAim:rule.catchAim,evolutionDepth:0});
+  }catch{}
+ }
+ return null;
+}
+async function loadSecretRoomLegendBoss(ids){
+ for(const id of ids.slice(0,18)){
+  try{
+   const sp=await get('pokemon-species/'+id),p=await get(sp.varieties.find(v=>v.is_default).pokemon.url);
+   const boss=buildBoss(sp,p,'cooperative');if(!boss)continue;
+   if(typeof getCatchEvolutionDepth==='function')boss.evolutionDepth=await getCatchEvolutionDepth(sp);
+   return secretRoomBossFields(boss);
+  }catch{}
+ }
+ return null;
+}
 async function loadSecretRoomBoss(){
  const owned=new Set([...profile('dohu').roster,...profile('minhu').roster].map(m=>m.id));
  const fresh=shuffled(SECRET_ROOM_BOSS_IDS.filter(id=>!owned.has(id))),rest=shuffled(SECRET_ROOM_BOSS_IDS.filter(id=>owned.has(id)));
- for(const id of [...fresh,...rest].slice(0,18)){
-  try{
-   const sp=await get('pokemon-species/'+id),p=await get(sp.varieties.find(v=>v.is_default).pokemon.url);
-   const boss=buildBoss(sp,p,'cooperative');
-   if(!boss)continue;
-   if(typeof getCatchEvolutionDepth==='function')boss.evolutionDepth=await getCatchEvolutionDepth(sp);
-   boss.secretRoom=true;boss.stars=3;boss.tries=6;boss.requiredLevel=1;boss.rarity='비밀 전설';
-   return boss;
-  }catch{}
- }
- throw Error('비밀 전설 포켓몬 정보를 불러오지 못했어요. 열쇠는 사용하지 않았어요.');
+ const rollGmax=Math.random()<SECRET_ROOM_GMAX_CHANCE,preferGmax=rollGmax||!fresh.length;
+ let boss=null;
+ // Prefer forms neither child owns. If the form catalog fails, the original boss pool works unchanged.
+ if(preferGmax)boss=await loadSecretRoomGmaxBoss(owned,true).catch(()=>null);
+ if(!boss)boss=await loadSecretRoomLegendBoss(fresh);
+ if(!boss&&!preferGmax)boss=await loadSecretRoomGmaxBoss(owned,true).catch(()=>null);
+ if(!boss&&rollGmax)boss=await loadSecretRoomGmaxBoss(owned).catch(()=>null);
+ if(!boss)boss=await loadSecretRoomLegendBoss(rest);
+ if(!boss&&!rollGmax)boss=await loadSecretRoomGmaxBoss(owned).catch(()=>null);
+ if(boss)return boss;
+ throw Error('비밀의 방 보스 정보를 불러오지 못했어요. 열쇠는 사용하지 않았어요.');
 }
 function playSecretRoomEntrance(boss,onDone){
  if(!root){onDone();return}
@@ -1809,7 +1862,7 @@ function secretRoomVaultCard(){
  head.append($r('strong','','🗝️ 비밀 전설의 방'),$r('span','raidSecretKeyCount',total+' / '+SECRET_ROOM_KEY_COST+'개'));
  const bar=$r('div','raidMeter raidSecretKeyBar'),fill=$r('div');fill.style.width=pct+'%';bar.append(fill);
  const desc=shared?
-  (canOpen?'열쇠 10개가 모였어요! 문을 열면 초희귀 전설 포켓몬과 +1~2단계 협동 도전이 시작돼요!':'포켓몬을 잡다 보면 열쇠가 나와요. 도후 '+dk+'개 + 민후 '+mk+'개 · '+(SECRET_ROOM_KEY_COST-total)+'개 더 모아요!'):
+  (canOpen?'열쇠 10개가 모였어요! 문을 열면 초희귀 전설·환상 또는 거다이맥스와 +1~2단계 협동 도전이 시작돼요!':'포켓몬을 잡다 보면 열쇠가 나와요. 도후 '+dk+'개 + 민후 '+mk+'개 · '+(SECRET_ROOM_KEY_COST-total)+'개 더 모아요!'):
   '현재 함께 모은 열쇠 '+total+'개 (도후 '+dk+' · 민후 '+mk+') · 10개를 모으면 공용 태블릿(2인 협동)에서 비밀 전설의 방을 열 수 있어요!';
  const btn=button(canOpen?'✨ 열쇠 10개로 비밀의 방 열기!':(shared?'🔒 열쇠 '+total+'/'+SECRET_ROOM_KEY_COST:'🔒 2인 협동 전용'),openSecretRoom,'raidSecretOpenBtn'+(canOpen?' raidPrimary':''));
  btn.disabled=!canOpen||busy;btn.dataset.openSecretRoom='1';
@@ -2272,7 +2325,7 @@ const pokemonCache=new Map(),speciesCache=new Map(),raidMoveCache=new Map();let 
 function pokemonInfo(id){if(!pokemonCache.has(id))pokemonCache.set(id,get('pokemon/'+id).catch(e=>{pokemonCache.delete(id);throw e}));return pokemonCache.get(id)}
 function speciesForRaid(p,id){const key=p.species?.url||'pokemon-species/'+id;if(!speciesCache.has(key))speciesCache.set(key,get(key).catch(()=>null));return speciesCache.get(key)}
 function raidMoveInfo(url){if(!raidMoveCache.has(url))raidMoveCache.set(url,get(url).catch(e=>{raidMoveCache.delete(url);throw e}));return raidMoveCache.get(url)}
-async function raidMonTier(p,id){const sp=await speciesForRaid(p,id),total=(p.stats||[]).reduce((v,x)=>v+(x.base_stat||0),0)||400;return bossTier(sp||{is_mythical:mythicalCandidates.includes(id),is_legendary:rareIds.includes(id)&&!mythicalCandidates.includes(id)},total)}
+async function raidMonTier(p,id){if(/-gmax$/.test(p?.name||''))return 'elite';const sp=await speciesForRaid(p,id),total=(p.stats||[]).reduce((v,x)=>v+(x.base_stat||0),0)||400;return bossTier(sp||{is_mythical:mythicalCandidates.includes(id),is_legendary:rareIds.includes(id)&&!mythicalCandidates.includes(id)},total)}
 function pokemonStrength(p){const total=(p.stats||[]).reduce((v,x)=>v+(x.base_stat||0),0)||400;return Math.max(.8,Math.min(1.6,.8+(total-280)/400))}
 function pokemonBaseHP(p){return p.stats?.find(x=>x.stat?.name==='hp')?.base_stat||60}
 function immunityReason(attackType,defenseTypes){
@@ -2302,6 +2355,7 @@ function raidTiers(mode=raidMode()){return mode==='cooperative'?RAID_TIERS:SOLO_
 function teamLevel(){const roles=raidRoles();return roles.length?Math.min(...roles.map(r=>profile(r).level)):1}
 function canChallenge(boss,level=teamLevel(),mode=raidMode()){
  if(!boss)return false;
+ if(boss.gmax===true&&!boss.secretRoom)return false;
  if(mode!=='cooperative'&&(boss.tier==='legendary'||boss.tier==='mythical'||boss.secretRoom))return false;
  if(boss.secretRoom)return mode==='cooperative';
  const rule=raidTiers(mode)[boss.tier];
@@ -2360,7 +2414,7 @@ function swapPartyMon(role,idx){
  refreshPlayer(role,false);return true;
 }
 async function ensureBossOptions(){if(previewBusy||bossOptions.length)return;previewBusy=true;const ticket=session;try{const options=await loadBossOptions(teamLevel(),raidMode());if(ticket===session&&root){bossOptions=options;previewError=''}}catch(e){if(ticket===session)previewError='보스 정보를 불러오지 못했어요.'}finally{if(ticket===session){previewBusy=false;if(root?.querySelector('.raidBossBoard'))renderLobby()}}}
-async function details(m,boss=previewBoss){const id=m.id;if(!detailCache.has(id))detailCache.set(id,(async()=>{const p=await pokemonInfo(id),t=p.types.map(x=>x.type.name);const settled=await Promise.allSettled((p.moves||[]).slice(0,12).map(x=>raidMoveInfo(x.move.url)));let moves=settled.flatMap(x=>x.status==='fulfilled'&&x.value.power>0?[{name:ko(x.value),type:x.value.type.name,power:x.value.power,damageClass:x.value.damage_class?.name}]:[]);if(!moves.length)moves=[{name:'기본 공격',type:t[0],power:40}];return {types:t,moves,strength:pokemonStrength(p),baseHP:pokemonBaseHP(p),tier:await raidMonTier(p,id)}})().catch(e=>{detailCache.delete(id);throw e}));const d=await detailCache.get(id);const rank=x=>(boss?effectiveness(x.type,boss.types):1)*Math.max(30,x.power)*(d.types.includes(x.type)?1.2:1);const moves=[...d.moves].sort((a,b)=>(boss?effectiveness(b.type,boss.types)-effectiveness(a.type,boss.types):0)||rank(b)-rank(a));const best=moves[0],second=moves.find(x=>x!==best&&(!boss||effectiveness(x.type,boss.types)>=effectiveness(best.type,boss.types)))||best;return {...m,types:d.types,moves:[best,second],strength:d.strength,baseHP:d.baseHP,tier:d.tier}}
+async function details(m,boss=previewBoss){const id=m.id;if(!detailCache.has(id))detailCache.set(id,(async()=>{const p=await pokemonInfo(id),base=m.gmax&&m.baseId&&(!(p.moves||[]).length||!(p.stats||[]).length)?await pokemonInfo(m.baseId).catch(()=>null):null,t=(p.types?.length?p.types:base?.types||[]).map(x=>x.type.name);const source=(p.moves||[]).length?p:(base||p),statSource=(p.stats||[]).length?p:(base||p);const settled=await Promise.allSettled((source.moves||[]).slice(0,12).map(x=>raidMoveInfo(x.move.url)));let moves=settled.flatMap(x=>x.status==='fulfilled'&&x.value.power>0?[{name:ko(x.value),type:x.value.type.name,power:x.value.power,damageClass:x.value.damage_class?.name}]:[]);if(!moves.length)moves=[{name:'기본 공격',type:t[0],power:40}];return {types:t,moves,strength:pokemonStrength(statSource),baseHP:pokemonBaseHP(statSource),tier:m.gmax?'elite':await raidMonTier(p,id)}})().catch(e=>{detailCache.delete(id);throw e}));const d=await detailCache.get(id);const rank=x=>(boss?effectiveness(x.type,boss.types):1)*Math.max(30,x.power)*(d.types.includes(x.type)?1.2:1);const moves=[...d.moves].sort((a,b)=>(boss?effectiveness(b.type,boss.types)-effectiveness(a.type,boss.types):0)||rank(b)-rank(a));const best=moves[0],second=moves.find(x=>x!==best&&(!boss||effectiveness(x.type,boss.types)>=effectiveness(best.type,boss.types)))||best;return {...m,types:d.types,moves:[best,second],strength:d.strength,baseHP:d.baseHP,tier:d.tier}}
 async function startRaid(){const roles=raidRoles(),mode=raidMode();if(busy||!previewBoss||!roles.length||!roles.every(r=>selectedParty(r).length&&ready[r]))return;if(!canChallenge(previewBoss,teamLevel(),mode)||(previewBoss.secretRoom&&(mode!=='cooperative'||roles.length<2))){alert(previewBoss.secretRoom?'비밀 전설의 방은 두 아이가 함께 도전해야 해요.':mode!=='cooperative'&&['legendary','mythical'].includes(previewBoss.tier)?'전설·환상 보스는 2인 협동 전용이에요.':'아직 도전 레벨이 부족해요.');previewBoss=null;selected={};ready={};renderLobby();return}const chosenByRole={};for(const r of roles){const roster=profile(r).roster,list=selectedParty(r).slice(0,3).map(sel=>sel.practice?sel:roster.find(m=>m.id===sel.id)||null);if(!list.length||list.some(m=>!m)){alert('보유 목록이 바뀌었어요. 출전 몬스터를 다시 선택하세요.');selected={};ready={};renderLobby();return}chosenByRole[r]=list}busy=true;const ticket=++session,boss=previewBoss;const body=shell('레이드 준비');body.append($r('h2','',boss.name+'에게 도전!'));root.append(body);try{
  const partiesByRole={};
  for(const r of roles){
@@ -2733,7 +2787,7 @@ function submit(role){if(!battle||battle.phase!=='battle')return;const roles=bat
  }
  const useHand=!!p.q.hand&&roles.length>1&&battle.mode!=='solo';if(useHand){const offline=readInkDetail(p);if(!offline){p.feedback='빈칸에 글자를 써 주세요.';refreshPlayer(role);return}p.inkRead=offline.text;p.input=inkAnswerToInput(p.q,offline.text);if(answersEqual(p.q,p.input)){finalizeSubmit(role,true);return}const online=typeof navigator==='undefined'||navigator.onLine!==false;if(raidAiToken()&&online){const current=battle,q=p.q,inkSnapshot=p.ink.map(cell=>cell.map(s=>s.map(pt=>[pt[0],pt[1]]))),lockedCells=[...(p.inkOk||[])],ac=typeof AbortController!=='undefined'?new AbortController():null,timer=ac?setTimeout(()=>ac.abort(),RAID_AI_TIMEOUT_MS):0;p.locked=true;p.checking=true;p.aiAbort=ac;p.feedback='🤖 손글씨를 다시 확인하고 있어요…';refreshPlayer(role);updateAttackClock();return recognizeInkWithAI(q,inkSnapshot,ac?.signal).catch(()=>null).then(ai=>{if(timer)clearTimeout(timer);if(battle!==current||current.phase!=='battle'||p.q!==q)return;p.checking=false;p.locked=false;p.aiAbort=null;updateAttackClock();if(ai&&ai.cells.length===inkSnapshot.length){const merged=ai.cells.map((ch,i)=>lockedCells[i]||ch).join('');p.inkRead=merged;p.input=inkAnswerToInput(q,merged)}else{p.inkRead=offline.text;p.input=inkAnswerToInput(q,offline.text)}finalizeSubmit(role,true)})}}finalizeSubmit(role,useHand)}
 
-function raidCaptureBall(boss){const ball=typeof randomCatchBall==='function'?randomCatchBall():pick([{key:'monster',name:'몬스터볼',chance:.55},{key:'great',name:'슈퍼볼',chance:.75},{key:'ultra',name:'하이퍼볼',chance:.9}]);return typeof catchBallForEvolution==='function'?catchBallForEvolution(ball,boss.evolutionDepth||0,['legendary','mythical'].includes(boss.tier)):ball}
+function raidCaptureBall(boss){const ball=typeof randomCatchBall==='function'?randomCatchBall():pick([{key:'monster',name:'몬스터볼',chance:.55},{key:'great',name:'슈퍼볼',chance:.75},{key:'ultra',name:'하이퍼볼',chance:.9}]);return typeof catchBallForEvolution==='function'?catchBallForEvolution(ball,boss.evolutionDepth||0,boss.gmax===true||['legendary','mythical'].includes(boss.tier)):ball}
 function raidCaptureMax(role,p){
  const mode=battle?(battle.mode||(battleRoles().length===1?'solo':'cooperative')):raidMode();
  const modeBal=battle?.modeBal||effectiveRaidBalance(mode,battle?battleRoles():raidRoles());
@@ -2786,7 +2840,8 @@ function renderCapture(){stopAttacks();const body=shell('레이드 승리 · 각
 function capture(role,near){
  if(!battle||battle.phase!=='capture')return;
  const roles=battleRoles(),mode=battle.mode||(roles.length===1?'solo':'cooperative');
- if(mode!=='cooperative'&&['legendary','mythical'].includes(battle.boss?.tier))return;
+ if(battle.boss?.gmax===true&&(!battle.secretRoom||!battle.boss.secretRoom||roles.length<2||mode!=='cooperative'))return;
+ if(mode!=='cooperative'&&(['legendary','mythical'].includes(battle.boss?.tier)||battle.boss?.secretRoom||battle.secretRoom))return;
  const p=battle.players[role];if(!p||!roles.includes(role)||captureDone(p)||p.capturing)return;
  const current=battle;p.ball||=raidCaptureBall(current.boss);
  const chance=raidAimChance(raidCaptureMax(role,p),near);

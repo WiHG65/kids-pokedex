@@ -5,9 +5,9 @@ const jamoCode=html.slice(html.indexOf('const CATCH_JAMO_INITIAL'),html.indexOf(
 
 // 1. Version & cache consistency + inline script parse + V131/Secret Room CSS
 const versionMatch=html.match(/data-layout-version="(\d+)"/);
-assert(versionMatch && versionMatch[1]==='131','data-layout-version must be 131');
-assert(html.includes('href="raid.css?v=131"'),'raid.css cache version must be 131');
-assert(html.includes('src="raid.js?v=131"'),'raid.js cache version must be 131');
+assert(versionMatch && Number(versionMatch[1])>=131,'data-layout-version must be 131 or newer');
+assert(html.includes('href="raid.css?v='+versionMatch[1]+'"'),'raid.css and layout versions match');
+assert(html.includes('src="raid.js?v='+versionMatch[1]+'"'),'raid.js and layout versions match');
 assert(html.includes('🗝️ 비밀 열쇠 +1!'),'index.html general catch surfaces key drops');
 const scriptStart=html.indexOf('<script>')+8;
 new vm.Script(html.slice(scriptStart,html.indexOf('</script>',scriptStart)));
@@ -120,7 +120,7 @@ function makeClient(fetcher,store=new Map(),opts={}){
  });
  const instrumented=source.replace(
   'window.FamilyRaid={deviceMode',
-  'window.test={APP_VERSION,CURRICULUM_STAGES,stageByIndex,stageIndex,stepStage,isValidStage,CHILD_BIRTH,childFullAge,recommendedAgeStage,DEFAULT_CHILD_CONFIG,RAID_BALANCE_DEFAULTS,RAID_BALANCE_LIMITS,QUESTION_CATALOG,STUDY_TYPES,SUBJECT_NAMES,SECRET_ROOM_KEY_COST,SECRET_ROOM_BOSS_IDS,SECRET_KEY_DROP_GENERAL,SECRET_KEY_DROP_RAID,roleConfig,roleStage,effectiveTypeConfig,effectiveRaidBalance,setRoleConfig,settings,saveSettings,validEvent,validConfigPatch,defaultQuestionTypes,enabledQuestionTypes,availableQuestionTypes,weightedPickType,question,previewQuestion,freshQuestion,raidQuestionSpeech,buildClockSvg,recommendTypeStage,recordStudyAttempt,flushStudy,studyExportData,studyCsv,bossTierChoices,canChallenge,buildBoss,perceivedBossStars,computeAdjustedBossHp,startRaid,bossAttack,submit,finalizeSubmit,skipRaidQuestion,capture,raidCaptureMax,captureFor,keysFor,teamKeys,spendTeamKeys,loadSecretRoomBoss,openSecretRoom,playSecretRoomEntrance,secretRoomVaultCard,renderRaidMenu,renderBossBoard,renderLobby,renderBattle,renderSettings,renderStudyStats,playerPanel,sync,profile,addEvent,events,selectedParty,togglePartyMon,getRoot:()=>root,setRoot:v=>{root=v},getBattle:()=>battle,setBattle:v=>{battle=v},getPreviewBoss:()=>previewBoss,setPreviewBoss:v=>{previewBoss=v},setReady:v=>{ready=v},setParentUnlocked:v=>{parentUnlocked=v},mockCapture:()=>{renderCapture=()=>{}}};window.FamilyRaid={deviceMode'
+  'window.test={APP_VERSION,CURRICULUM_STAGES,stageByIndex,stageIndex,stepStage,isValidStage,CHILD_BIRTH,childFullAge,recommendedAgeStage,DEFAULT_CHILD_CONFIG,RAID_BALANCE_DEFAULTS,RAID_BALANCE_LIMITS,QUESTION_CATALOG,STUDY_TYPES,SUBJECT_NAMES,SECRET_ROOM_KEY_COST,SECRET_ROOM_BOSS_IDS,SECRET_KEY_DROP_GENERAL,SECRET_KEY_DROP_RAID,roleConfig,roleStage,effectiveTypeConfig,effectiveRaidBalance,setRoleConfig,settings,saveSettings,validEvent,validConfigPatch,defaultQuestionTypes,enabledQuestionTypes,availableQuestionTypes,weightedPickType,question,previewQuestion,freshQuestion,raidQuestionSpeech,buildClockSvg,recommendTypeStage,recordStudyAttempt,flushStudy,studyExportData,studyCsv,bossTierChoices,canChallenge,buildBoss,perceivedBossStars,computeAdjustedBossHp,startRaid,bossAttack,submit,finalizeSubmit,skipRaidQuestion,capture,raidCaptureMax,captureFor,keysFor,teamKeys,spendTeamKeys,loadSecretRoomBoss,loadSecretRoomGmaxBoss,secretRoomGmaxCatalog,details,cleanMon,validMon,SECRET_ROOM_GMAX_CHANCE,openSecretRoom,playSecretRoomEntrance,secretRoomVaultCard,renderRaidMenu,renderBossBoard,renderLobby,renderBattle,renderSettings,renderStudyStats,playerPanel,sync,profile,addEvent,events,selectedParty,togglePartyMon,getRoot:()=>root,setRoot:v=>{root=v},getBattle:()=>battle,setBattle:v=>{battle=v},getPreviewBoss:()=>previewBoss,setPreviewBoss:v=>{previewBoss=v},setReady:v=>{ready=v},setParentUnlocked:v=>{parentUnlocked=v},mockCapture:()=>{renderCapture=()=>{}}};window.FamilyRaid={deviceMode'
  );
  const ballCode=html.slice(html.indexOf('const CATCH_BALLS='),html.indexOf('const CATCH_PROGRESS_KEY='));
  vm.runInContext(jamoCode+'\n'+ballCode+'\n'+html.match(/function boostedCatchChance\([^\n]+/)[0]+'\nconst CATCH_ITEM_CAP=.95,CATCH_ITEM_BOOST=.20;\n'+instrumented,ctx);
@@ -129,7 +129,7 @@ function makeClient(fetcher,store=new Map(),opts={}){
 
 const plain=x=>JSON.parse(JSON.stringify(x));
 
-(async()=>{
+if(require.main===module)(async()=>{
  const {default:worker}=await import('data:text/javascript;base64,'+Buffer.from(fs.readFileSync('cloud-backup/worker.js')).toString('base64'));
  const kv=new Map(),env={BACKUPS:{get:async k=>kv.has(k)?JSON.parse(kv.get(k)):null,put:async(k,v)=>kv.set(k,v),list:async({prefix})=>({keys:[...kv.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name})),list_complete:true})}};
  const makeFetcher=(log=[])=>async(url,opts)=>{log.push({url,body:opts?.body?JSON.parse(opts.body):null});return worker.fetch(new Request(url,{...opts,headers:{...opts.headers,Origin:'https://wihg65.github.io','CF-Connecting-IP':'192.0.2.1'}}),env)};
@@ -138,7 +138,7 @@ const plain=x=>JSON.parse(JSON.stringify(x));
  {
   clock=new Date(2027,0,1,12,0,0).getTime();
   const C=makeClient(),a=C.api;
-  assert.equal(a.APP_VERSION,131);
+  assert.equal(a.APP_VERSION,Number(versionMatch[1]));
   assert.equal(a.CURRICULUM_STAGES.length,18);
   assert.equal(a.CURRICULUM_STAGES[0].id,'3-1');
   assert.equal(a.CURRICULUM_STAGES[17].id,'8-3');
@@ -323,7 +323,7 @@ const plain=x=>JSON.parse(JSON.stringify(x));
   assert.equal(a.effectiveTypeConfig('dohu','math:calc').stage,'5-2','parent approval applies recommended stage');
   // Export contains V131 fields
   const exp=a.studyExportData('dohu');
-  assert.equal(exp.appVersion,131);
+  assert.equal(exp.appVersion,a.APP_VERSION);
   assert(exp.syncedSummary.subjects.life.n===20,'life subject exported');
   assert(a.studyCsv('dohu').includes('5-1'),'CSV includes stage');
  }
@@ -484,3 +484,5 @@ const plain=x=>JSON.parse(JSON.stringify(x));
 
  console.log('PASS V131: 18-stage curriculum, age-based defaults & birthday preservation, 53-type fuzz & real progression, per-type overrides/weights, multi-device sub-key merge, approval-only 20-sample recs, ironclad solo legendary guard, independent solo/coop balance, 10-key Secret Legendary Room portal/+1~2 boost/coop/capture, and legacy data preservation');
 })().catch(e=>{console.error(e);process.exit(1)});
+
+module.exports={makeClient,FakeEl,plain};
