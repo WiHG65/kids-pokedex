@@ -7,8 +7,14 @@ const $r=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.classNa
 const button=(text,fn,cls='')=>{const b=$r('button',cls,text);b.type='button';b.onclick=fn;return b};
 const uid=()=>crypto.randomUUID?.()||Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
 const read=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))||f}catch{return f}};
-const APP_VERSION=133;
-// Extensible age-stage curriculum registry (2019 개정 누리과정 · 2022 개정 초등 교육과정 참고 자체 세부 단계).
+const APP_VERSION=134;
+function kstParts(ts=Date.now()){
+ const d=new Date(Number(ts)+9*3600000),pad=n=>String(n).padStart(2,'0');
+ const year=d.getUTCFullYear(),month=d.getUTCMonth()+1,day=d.getUTCDate(),hour=d.getUTCHours(),minute=d.getUTCMinutes();
+ return {year,month,day,hour,minute,dateKey:year+'-'+pad(month)+'-'+pad(day),short:pad(month)+'/'+pad(day)+' '+pad(hour)+':'+pad(minute)};
+}
+function formatKstDateTime(ts){return Number.isFinite(ts)&&ts>0?kstParts(ts).short:'플레이 기록 없음'}
+// Extensible age-stage curriculum registry (앱 자체 세부 단계; 2019 개정 누리과정 · 2022 개정 초등 교육과정 참고).
 const CURRICULUM_AGES=[3,4,5,6,7,8];
 const STAGE_STEPS=[{step:1,name:'기초'},{step:2,name:'중간'},{step:3,name:'심화'}];
 const CURRICULUM_STAGES=[];
@@ -21,7 +27,7 @@ for(const age of CURRICULUM_AGES){
    index:CURRICULUM_STAGES.length,
    label:'만 '+age+'세 · '+st.name+' ('+age+'-'+st.step+')',
    short:age+'-'+st.step,
-   phase:age<=5?'누리과정(만 '+age+'세)':age===6?'초등 입학 연계(만 6세)':'초등 저학년(만 '+age+'세)'
+   phase:age<=5?'누리과정 참고(만 '+age+'세)':age===6?'초등 입학 연계 참고(만 6세)':'초등 교육과정 참고(만 '+age+'세)'
   });
  }
 }
@@ -83,72 +89,93 @@ function clampRatio(v,fallback=0){const n=Math.round(Number(v));return Number.is
 function cleanTuning(t,role='dohu'){const def=DEFAULT_CHILD_CONFIG[role]||DEFAULT_CHILD_CONFIG.dohu;return {counterScale:clampScale(t?.counterScale,0.7,1.8,def.counterScale),attackScale:clampScale(t?.attackScale,0.7,1.6,def.attackScale)}}
 function settings(){const d=defaultSettings(),x=read(SETTINGS,{});return {...d,...x,codes:{...d.codes,...x.codes},imported:{...d.imported,...x.imported},difficulty:{...d.difficulty,...x.difficulty},tuning:{dohu:cleanTuning(x.tuning?.dohu,'dohu'),minhu:cleanTuning(x.tuning?.minhu,'minhu')}}}
 function saveSettings(x){localStorage.setItem(SETTINGS,JSON.stringify(x))}
-// Data-driven 5-domain, 53-type question catalog (V131).
-const SUBJECT_NAMES={math:'수학',hangul:'한글',english:'영어',logic:'사고력',life:'생활·자연 탐구'};
+// Data-driven 8-domain, 65-type question catalog (V134; 공식 누리과정 5개 영역과 구분되는 앱 자체 분류).
+const SUBJECT_NAMES={math:'수학',hangul:'한글',english:'영어',logic:'사고력',nature:'자연·과학',safety:'생활·안전',social:'사회·정서',art:'예술·창의'};
 const SUBJECT_KEYS=Object.keys(SUBJECT_NAMES);
+const LEGACY_TYPE_ALIASES={'life:nature':'nature:animal','life:season':'nature:season','life:commonsense':'safety:hygiene','life:traffic':'safety:traffic','life:tool':'safety:tool','life:routine':'safety:routine'};
+const normalizeTypeKey=k=>LEGACY_TYPE_ALIASES[k]||k;
 const QCAT_DEF=(subject,name,minStage,maxStage,defaultRange,inputModes,curriculum,stageDesc,speedBudgetSec={choice:10,hand:16,trace:18},defaultWeight=100)=>({subject,name,minStage,maxStage,defaultRange,inputModes,defaultWeight,curriculum,stageDesc,speedBudgetSec});
 const QUESTION_CATALOG={
- // 수학 (13)
- 'math:count':QCAT_DEF('math','개수 세기','3-1','6-3',['3-1','5-3'],['choice','hand','trace'],'누리 자연탐구 / 2수01-01','3세 1~5 → 4세 1~8 → 5세 1~12 → 6세 묶음 수 세기',{choice:8,hand:13,trace:16}),
- 'math:compare':QCAT_DEF('math','크기 비교','3-1','8-3',['3-1','8-3'],['choice','hand','trace'],'누리 자연탐구 / 2수01-03','3세 1~6 → 5세 1~20 → 7세 두 자리 → 8세 세 수 비교',{choice:7,hand:12,trace:15}),
- 'math:order':QCAT_DEF('math','수의 순서','3-2','8-3',['3-2','8-3'],['choice','hand','trace'],'누리 자연탐구 / 2수01-03','바로 다음·앞 수 → 사이 수 → 세 수 정렬',{choice:9,hand:14,trace:16}),
- 'math:picture':QCAT_DEF('math','그림 더하기·빼기','3-1','6-3',['3-1','6-3'],['choice','hand','trace'],'누리 자연탐구 / 2수01-05','그림 합 5 이하 → 10 이하 → 뺄셈·혼합',{choice:10,hand:15,trace:17}),
- 'math:calc':QCAT_DEF('math','계산하기','4-1','8-3',['4-1','8-3'],['choice','hand','trace'],'2수01-05·06','합 6 이하 → 10~20 → 받아올림·두 자리 → 세 수 연산',{choice:10,hand:15,trace:18}),
- 'math:blank':QCAT_DEF('math','수학 빈칸','4-2','8-3',['5-1','8-3'],['choice','hand','trace'],'2수01-07','합 8 이하 빈칸 → 15~20 → 두 자리·뺄셈 빈칸',{choice:11,hand:16,trace:18}),
- 'math:mul':QCAT_DEF('math','곱셈·묶어 세기','5-1','8-3',['6-1','8-3'],['choice','hand','trace'],'2수01-08·09','묶어 세기 → 2·5단 → 2~5단 → 구구단 전체',{choice:12,hand:16,trace:18}),
- 'math:clock':QCAT_DEF('math','시계 읽기','4-1','8-3',['5-1','8-3'],['choice','hand','trace'],'2수03-08·09','5세 정각만(긴 바늘 12) → 6세 30분 → 7세 5분·1분 → 8세 경과 시간',{choice:12,hand:17,trace:18}),
- 'math:seq':QCAT_DEF('math','규칙 찾기','3-1','8-3',['3-1','8-3'],['choice','hand','trace'],'누리 자연탐구 / 2수02-01','3세 +1 → 4세 +1/+2 → 5세 +2/+3/-1 → 7세 계차·두 배',{choice:11,hand:16,trace:18}),
- 'math:measure':QCAT_DEF('math','길이·무게·크기 비교','3-1','8-3',['3-1','8-3'],['choice'],'누리 자연탐구 / 2수03-06·07','3~4세 직관 비교 → 5세 막대 길이·무게 → 6~8세 cm 눈금·단위',{choice:10,hand:15,trace:16}),
- 'math:wordProblem':QCAT_DEF('math','생활 속 수학 문장제','4-2','8-3',['5-1','8-3'],['choice','hand'],'2수01-05·06','사과·구슬 한 단계 → 20 이하 → 두 단계·나누기 문장제',{choice:14,hand:19,trace:20}),
- 'math:money':QCAT_DEF('math','화폐와 물건 가격','5-1','8-3',['5-1','8-3'],['choice'],'2수01-05(실생활)','동전 10·100원 → 물건 합계 → 거스름돈',{choice:13,hand:18,trace:19}),
- 'math:calendar':QCAT_DEF('math','요일 및 날짜','5-1','8-3',['5-1','8-3'],['choice'],'2수03-08(달력)','어제·오늘·내일 → 며칠 뒤 요일 → 주/달 개념',{choice:12,hand:17,trace:18}),
- // 한글 (12)
- 'hangul:same':QCAT_DEF('hangul','같은 글자 찾기','3-1','5-3',['3-1','4-3'],['choice'],'누리 의사소통','친숙한 한글 글자 모양 변별(만 5세 기본 제외)',{choice:7,hand:12,trace:15}),
- 'hangul:jamo':QCAT_DEF('hangul','한글 빈칸','3-1','8-3',['3-1','8-3'],['choice','hand','trace'],'누리 의사소통 / 2국04-01','쉬운 초성/모음 → 2~3글자 단어 → 받침 포함',{choice:10,hand:16,trace:18}),
- 'hangul:combine':QCAT_DEF('hangul','자음·모음 조합','4-1','8-3',['5-1','8-3'],['choice'],'2국04-01','가/나/다 기본 조합 → 어/오/우/이 → 받침 결합',{choice:11,hand:16,trace:18}),
- 'hangul:initial':QCAT_DEF('hangul','초성 퀴즈','3-1','8-3',['3-1','8-3'],['choice','hand','trace'],'누리 의사소통 / 2국04-01','3~4세 그림 첫 자음 → 5세 쉬운 2글자 초성 → 6세+ 3글자 초성',{choice:11,hand:17,trace:19}),
- 'hangul:emoji':QCAT_DEF('hangul','그림 보고 쓰기','3-1','8-3',['3-1','8-3'],['choice','hand','trace'],'누리 의사소통 / 2국03-01','3~4세 빈칸 고르기 → 5세 쉬운 2글자 → 6세+ 3글자 단어',{choice:12,hand:19,trace:20}),
- 'hangul:readWord':QCAT_DEF('hangul','쉬운 단어 읽기','4-1','8-3',['4-1','8-3'],['choice'],'2국02-01','글자를 읽고 맞는 그림 고르기(2글자 → 3글자 → 유사 단어)',{choice:10,hand:15,trace:16}),
- 'hangul:easyWord':QCAT_DEF('hangul','쉬운 한글 단어 쓰기','4-2','8-3',['5-1','8-3'],['choice','hand'],'2국03-01','사과·나무·모자 등 쉬운 2글자 → 6세+ 확장 단어',{choice:14,hand:20,trace:22}),
- 'hangul:word':QCAT_DEF('hangul','한글 보고 쓰기','4-2','8-3',['6-1','8-3'],['choice'],'2국03-01','긴 단어 포함 키패드 보고 입력(손글씨 기본 제외)',{choice:16,hand:22,trace:22}),
- 'hangul:batchim':QCAT_DEF('hangul','받침 구별','5-1','8-3',['5-1','8-3'],['choice'],'2국04-02','기본 ㄱ·ㄴ·ㄹ·ㅁ·ㅂ·ㅅ·ㅇ 받침 → 비슷한 받침 구별',{choice:12,hand:17,trace:18}),
- 'hangul:spelling':QCAT_DEF('hangul','바른 글자 찾기','5-1','8-3',['5-1','8-3'],['choice'],'2국04-02','자주 틀리는 소리/표기 구별(5세 2지 → 6세+ 3지)',{choice:11,hand:16,trace:17}),
- 'hangul:opposite':QCAT_DEF('hangul','반대말','4-2','8-3',['5-1','8-3'],['choice'],'누리 의사소통 / 어휘','크다↔작다 → 높다↔낮다 → 추상 반대 어휘',{choice:10,hand:15,trace:16}),
- 'hangul:sentence':QCAT_DEF('hangul','짧은 문장 이해','5-1','8-3',['5-1','8-3'],['choice'],'2국02-02','짧은 문장을 읽고 알맞은 낱말/그림 고르기',{choice:13,hand:18,trace:19}),
- // 영어 (13 — 유아 파닉스·기초 단어 자체 단계)
- 'english:recognize':QCAT_DEF('english','알파벳 인지','3-1','6-3',['3-1','5-3'],['choice'],'유아 영어 자체 단계','3~4세 대문자만 → 5세 대/소문자 혼합 인지',{choice:7,hand:12,trace:15}),
+ // ① 수학 (14)
+ 'math:count':QCAT_DEF('math','개수 세기','3-1','6-3',['3-1','5-3'],['choice','hand','trace'],'누리 자연탐구 참고 / 2수01-01','3세 1~5 → 4세 1~8 → 5세 1~12 → 6세 묶음 수 세기',{choice:8,hand:13,trace:16}),
+ 'math:compare':QCAT_DEF('math','크기 비교','3-1','8-3',['3-1','8-3'],['choice','hand','trace'],'누리 자연탐구 참고 / 2수01-03','3세 1~6 → 5세 1~20 → 7세 두 자리 → 8세 세 수 비교',{choice:7,hand:12,trace:15}),
+ 'math:order':QCAT_DEF('math','수의 순서','3-2','8-3',['3-2','8-3'],['choice','hand','trace'],'누리 자연탐구 참고 / 2수01-03','바로 다음·앞 수 → 사이 수 → 세 수 정렬',{choice:9,hand:14,trace:16}),
+ 'math:picture':QCAT_DEF('math','그림 더하기·빼기','3-1','6-3',['3-1','6-3'],['choice','hand','trace'],'누리 자연탐구 참고 / 2수01-05','그림 합 5 이하 → 10 이하 → 뺄셈·혼합',{choice:10,hand:15,trace:17}),
+ 'math:calc':QCAT_DEF('math','계산하기','4-1','8-3',['4-1','8-3'],['choice','hand','trace'],'2수01-05·06 참고','합 6 이하 → 10~20 → 받아올림·두 자리 → 세 수 연산',{choice:10,hand:15,trace:18}),
+ 'math:blank':QCAT_DEF('math','수학 빈칸','4-2','8-3',['5-1','8-3'],['choice','hand','trace'],'2수01-07 참고','합 8 이하 빈칸 → 15~20 → 두 자리·뺄셈 빈칸',{choice:11,hand:16,trace:18}),
+ 'math:mul':QCAT_DEF('math','곱셈·묶어 세기','5-1','8-3',['6-1','8-3'],['choice','hand','trace'],'2수01-08·09 참고','묶어 세기 → 2·5단 → 2~5단 → 구구단 전체',{choice:12,hand:16,trace:18}),
+ 'math:clock':QCAT_DEF('math','시계 읽기','4-1','8-3',['5-1','8-3'],['choice','hand','trace'],'2수03-08·09 참고','5세 정각만(긴 바늘 12) → 6세 30분 → 7세 5분 → 8세 경과 시간',{choice:12,hand:17,trace:18}),
+ 'math:seq':QCAT_DEF('math','규칙 찾기','3-1','8-3',['3-1','8-3'],['choice','hand','trace'],'누리 자연탐구 참고 / 2수02-01','3세 +1 → 4세 +1/+2 → 5세 +2/+3/-1 → 7세 계차·두 배',{choice:11,hand:16,trace:18}),
+ 'math:measure':QCAT_DEF('math','길이·무게·크기 비교','3-1','8-3',['3-1','8-3'],['choice'],'누리 자연탐구 참고 / 2수03-06·07','3~4세 직관 비교 → 5세 막대 길이·무게 → 6~8세 cm 눈금·단위',{choice:10,hand:15,trace:16}),
+ 'math:wordProblem':QCAT_DEF('math','생활 속 수학 문장제','4-2','8-3',['5-1','8-3'],['choice','hand'],'2수01-05·06 참고','사과·구슬 한 단계 → 20 이하 → 두 단계 문장제',{choice:14,hand:19,trace:20}),
+ 'math:money':QCAT_DEF('math','화폐와 물건 가격','5-1','8-3',['5-1','8-3'],['choice'],'2수01-05 실생활 참고','동전 10·100원 → 물건 합계 → 거스름돈',{choice:13,hand:18,trace:19}),
+ 'math:calendar':QCAT_DEF('math','요일 및 날짜','5-1','8-3',['5-1','8-3'],['choice'],'2수03-08 달력 참고','어제·오늘·내일 → 며칠 뒤 요일 → 주/달 개념',{choice:12,hand:17,trace:18}),
+ 'math:shape':QCAT_DEF('math','도형과 꼭짓점','3-1','8-3',['3-1','8-3'],['choice'],'누리 자연탐구 참고 / 2수03-01','3~4세 동그라미·세모·네모 → 5세 변·꼭짓점 → 6세+ 다각형·직각',{choice:9,hand:13,trace:15}),
+ // ② 한글 (12)
+ 'hangul:same':QCAT_DEF('hangul','같은 글자 찾기','3-1','5-3',['3-1','4-3'],['choice'],'누리 의사소통 참고','친숙한 한글 글자 모양 변별(만 5세 기본 제외)',{choice:7,hand:12,trace:15}),
+ 'hangul:jamo':QCAT_DEF('hangul','한글 빈칸','3-1','8-3',['3-1','8-3'],['choice','hand','trace'],'누리 의사소통 참고 / 2국04-01','3-1 회색 자모 따라 쓰기 → 초성/모음 → 받침 포함',{choice:10,hand:16,trace:18}),
+ 'hangul:combine':QCAT_DEF('hangul','자음·모음 조합','4-1','8-3',['5-1','8-3'],['choice'],'2국04-01 참고','가/나/다 기본 조합 → 어/오/우/이 → 받침 결합',{choice:11,hand:16,trace:18}),
+ 'hangul:initial':QCAT_DEF('hangul','초성 퀴즈','3-1','8-3',['3-1','8-3'],['choice','hand','trace'],'누리 의사소통 참고 / 2국04-01','3~4세 그림 첫 자음(따라 쓰기 지원) → 5세 쉬운 2글자 → 6세+ 3글자',{choice:11,hand:17,trace:19}),
+ 'hangul:emoji':QCAT_DEF('hangul','그림 보고 쓰기','3-1','8-3',['3-1','8-3'],['choice','hand','trace'],'누리 의사소통 참고 / 2국03-01','3~4세 빈칸/따라 쓰기 → 5세 쉬운 2글자 → 6세+ 3글자',{choice:12,hand:19,trace:20}),
+ 'hangul:readWord':QCAT_DEF('hangul','쉬운 단어 읽기','4-1','8-3',['4-1','8-3'],['choice'],'2국02-01 참고','글자를 읽고 맞는 그림 고르기(2글자 → 3글자 → 유사 단어)',{choice:10,hand:15,trace:16}),
+ 'hangul:easyWord':QCAT_DEF('hangul','쉬운 한글 단어 쓰기','4-3','8-3',['4-3','8-3'],['choice','hand','trace'],'2국03-01 참고','4-3부터 사과·나무·모자 등 쉬운 2글자 → 6세+ 확장 단어',{choice:14,hand:20,trace:22}),
+ 'hangul:word':QCAT_DEF('hangul','한글 보고 쓰기','4-2','8-3',['6-1','8-3'],['choice'],'2국03-01 참고','긴 단어 포함 키패드 보고 입력(손글씨 기본 제외)',{choice:16,hand:22,trace:22}),
+ 'hangul:batchim':QCAT_DEF('hangul','받침 구별','5-1','8-3',['5-1','8-3'],['choice'],'2국04-02 참고','기본 ㄱ·ㄴ·ㄹ·ㅁ·ㅂ·ㅅ·ㅇ 받침 → 비슷한 받침 구별',{choice:12,hand:17,trace:18}),
+ 'hangul:spelling':QCAT_DEF('hangul','바른 글자 찾기','5-1','8-3',['5-1','8-3'],['choice'],'2국04-02 참고','자주 틀리는 소리/표기 구별(5세 2지 → 6세+ 3지)',{choice:11,hand:16,trace:17}),
+ 'hangul:opposite':QCAT_DEF('hangul','반대말','4-2','8-3',['5-1','8-3'],['choice'],'누리 의사소통 / 어휘 참고','크다↔작다 → 높다↔낮다 → 추상 반대 어휘',{choice:10,hand:15,trace:16}),
+ 'hangul:sentence':QCAT_DEF('hangul','짧은 문장 이해','5-1','8-3',['5-1','8-3'],['choice'],'2국02-02 참고','짧은 문장을 읽고 알맞은 낱말/그림 고르기',{choice:13,hand:18,trace:19}),
+ // ③ 영어 (13 — 유아 파닉스·기초 단어 자체 단계)
+ 'english:recognize':QCAT_DEF('english','알파벳 인지','3-1','6-3',['3-1','5-3'],['choice','trace'],'유아 영어 자체 단계','3~4세 대문자(3-1 따라 쓰기 지원) → 5세 대/소문자 혼합 인지',{choice:7,hand:12,trace:15}),
  'english:case':QCAT_DEF('english','대문자·소문자 구별','3-1','7-3',['3-1','6-3'],['choice'],'유아 영어 자체 단계','보이는 알파벳이 대문자인지 소문자인지 구별',{choice:8,hand:12,trace:14}),
  'english:match':QCAT_DEF('english','영어 같은 글자','4-2','7-3',['6-1','7-3'],['choice','hand','trace'],'유아 영어 자체 단계','대문자와 같은 소문자 짝짓기(유아 기본 제외)',{choice:9,hand:14,trace:16}),
- 'english:next':QCAT_DEF('english','영어 다음 글자','3-1','8-3',['3-1','8-3'],['choice','hand','trace'],'유아 영어 자체 단계','3~4세 대문자 A→B→□ → 5세+ 대/소문자·앞뒤 글자',{choice:9,hand:15,trace:17}),
+ 'english:next':QCAT_DEF('english','영어 다음 글자','3-1','8-3',['3-1','8-3'],['choice','hand','trace'],'유아 영어 자체 단계','3~4세 대문자 A→B→□(따라 쓰기 지원) → 5세+ 대/소문자·앞뒤 글자',{choice:9,hand:15,trace:17}),
  'english:color':QCAT_DEF('english','영어 색깔','3-1','6-3',['3-1','6-3'],['choice'],'유아 영어 자체 단계','기본 색깔 → 다양한 색깔 영어 이름 연결',{choice:8,hand:13,trace:15}),
  'english:link':QCAT_DEF('english','그림 영어 단어 → 첫 글자','3-1','7-3',['3-1','6-3'],['choice','trace'],'유아 파닉스 자체 단계','1단계 그림→영어 단어, 2단계 첫 알파벳(+25% 피해)',{choice:12,hand:16,trace:18}),
- 'english:picture':QCAT_DEF('english','영어 그림 첫 글자','4-1','8-3',['5-1','8-3'],['choice','hand'],'유아 파닉스 자체 단계','🍎 □ P P L E · 첫 알파벳 채우기',{choice:10,hand:15,trace:17}),
+ 'english:picture':QCAT_DEF('english','영어 그림 첫 글자','4-1','8-3',['5-1','8-3'],['choice','hand','trace'],'유아 파닉스 자체 단계','🍎 □ P P L E · 첫 알파벳 채우기(4-1 힌트/4-2 직접 쓰기)',{choice:10,hand:15,trace:17}),
  'english:phonics':QCAT_DEF('english','파닉스','4-2','8-3',['5-1','8-3'],['choice'],'유아 파닉스 자체 단계','첫소리/끝소리/같은 모음 소리(CVC) 연결',{choice:11,hand:16,trace:17}),
  'english:wordChoice':QCAT_DEF('english','영어 단어 고르기','4-2','8-3',['5-1','8-3'],['choice'],'유아 파닉스 자체 단계','그림 + 유사 철자 3지선다(car/cup/cat 등)',{choice:10,hand:15,trace:16}),
  'english:word':QCAT_DEF('english','영어 단어 완성','5-1','8-3',['5-1','8-3'],['choice','hand'],'유아 영어 자체 단계','단어 빈칸 알파벳 채우기(3글자 → 4~5글자)',{choice:12,hand:17,trace:19}),
- 'english:easyWord':QCAT_DEF('english','쉬운 영어 단어 쓰기','5-1','8-3',['5-1','8-3'],['choice','hand'],'유아 영어 자체 단계','cat/dog/car 등 3글자 → 4~5글자 전체 입력',{choice:14,hand:20,trace:22}),
+ 'english:easyWord':QCAT_DEF('english','쉬운 영어 단어 쓰기','4-3','8-3',['5-1','8-3'],['choice','hand','trace'],'유아 영어 자체 단계','4-3부터 cat/dog/car 등 3글자 → 4~5글자 전체 입력',{choice:14,hand:20,trace:22}),
  'english:order':QCAT_DEF('english','영어 글자 순서','5-1','8-3',['5-1','8-3'],['choice'],'유아 영어 자체 단계','섞인 철자를 바른 단어 순서로 고르기',{choice:13,hand:17,trace:18}),
- 'english:sentence':QCAT_DEF('english','영어 짧은 문장 이해','6-1','8-3',['6-1','8-3'],['choice'],'초등 영어 기초 연계','I see a cat. 등 그림과 함께 짧은 문장 이해',{choice:14,hand:18,trace:19}),
- // 사고력 (9)
- 'logic:match':QCAT_DEF('logic','같은 그림 찾기','3-1','4-3',['3-1','4-3'],['choice'],'누리 자연탐구','만 3~4세 시각 변별(만 5세 기본 제외)',{choice:6,hand:10,trace:12}),
- 'logic:odd':QCAT_DEF('logic','다른 것 찾기','3-1','8-3',['3-1','8-3'],['choice'],'누리 자연탐구 / 2수04-01','3세 색·모양 → 4~5세 종류 분류(🐶🐱🐰🚗) → 6세+ 속성·서식지',{choice:9,hand:13,trace:14}),
- 'logic:pattern':QCAT_DEF('logic','색·모양 규칙','3-1','8-3',['3-1','8-3'],['choice'],'누리 자연탐구 / 2수02-01','3세 ABAB → 4세 ABC → 5세 AAB/ABB → 6세 중간 빈칸 → 7세 확장 규칙',{choice:10,hand:14,trace:15}),
- 'logic:memory':QCAT_DEF('logic','그림 순서 기억','3-2','8-3',['4-1','8-3'],['choice'],'누리 자연탐구(기억)','2개 → 3개 → 3~4개 → 4~5개 → 5~6개 순서 기억',{choice:12,hand:16,trace:17}),
- 'logic:size':QCAT_DEF('logic','크기 비교','3-1','8-3',['3-1','8-3'],['choice'],'누리 자연탐구 / 2수03-06','3세 2개 비교 → 4세 3개 → 5세 4개 중 두 번째(SVG) → 6세+ 조건 비교',{choice:9,hand:13,trace:14}),
- 'logic:classify':QCAT_DEF('logic','종류별 분류','4-1','8-3',['4-2','8-3'],['choice'],'누리 자연탐구 / 2수04-01','동물·과일·탈것·문구·옷 기준 분류',{choice:10,hand:14,trace:15}),
- 'logic:direction':QCAT_DEF('logic','위치와 방향','4-1','8-3',['4-2','8-3'],['choice'],'누리 자연탐구 / 2수03-03','위·아래·왼쪽·오른쪽 → 격자 이동 위치 추론',{choice:11,hand:15,trace:16}),
- 'logic:spatial':QCAT_DEF('logic','공간지각·도형 회전','4-2','8-3',['5-1','8-3'],['choice'],'2수03-01·02','회전 도형 찾기 → 90° 회전 → 대칭·쌓기나무 개수',{choice:12,hand:16,trace:17}),
- 'logic:deduce':QCAT_DEF('logic','논리적 추론','5-1','8-3',['5-1','8-3'],['choice'],'누리·초등 추론','간단한 힌트 2~3개로 정답 찾기(순서·범인·조건)',{choice:14,hand:18,trace:19}),
- // 생활·자연 탐구 (6)
- 'life:nature':QCAT_DEF('life','동식물 분류','3-1','8-3',['3-1','8-3'],['choice'],'누리 자연탐구 / 2슬(생태)','육지·바다·하늘 동물, 식물과 열매 특징',{choice:9,hand:13,trace:14}),
- 'life:season':QCAT_DEF('life','계절과 날씨','3-1','8-3',['3-1','8-3'],['choice'],'누리 / 2바03-02(계절)','봄·여름·가을·겨울 옷차림·날씨·활동',{choice:9,hand:13,trace:14}),
- 'life:commonsense':QCAT_DEF('life','생활 상식','3-1','8-3',['3-1','8-3'],['choice'],'누리 신체·사회 / 2바01','위생·식습관·인사·정리정돈 기본 상식',{choice:9,hand:13,trace:14}),
- 'life:traffic':QCAT_DEF('life','교통안전','3-1','8-3',['3-1','8-3'],['choice'],'누리 안전 / 2바01-01','신호등·횡단보도·안전벨트·길 건너기',{choice:9,hand:13,trace:14}),
- 'life:tool':QCAT_DEF('life','물건의 용도','3-1','8-3',['3-1','8-3'],['choice'],'누리 생활 탐구','가위·칫솔·우산·연필 등 상황에 맞는 도구',{choice:9,hand:13,trace:14}),
- 'life:routine':QCAT_DEF('life','일상생활 순서','3-1','8-3',['3-1','8-3'],['choice'],'누리 건강한 생활','기상→양치→등원, 손 씻기, 씨앗 자람 순서',{choice:10,hand:14,trace:15})
+ 'english:sentence':QCAT_DEF('english','영어 짧은 문장 이해','6-1','8-3',['6-1','8-3'],['choice'],'초등 영어 기초 연계 참고','I see a cat. 등 그림과 함께 짧은 문장 이해',{choice:14,hand:18,trace:19}),
+ // ④ 사고력 (9)
+ 'logic:match':QCAT_DEF('logic','같은 그림 찾기','3-1','4-3',['3-1','4-3'],['choice'],'누리 자연탐구 참고','만 3~4세 시각 변별(만 5세 기본 제외)',{choice:6,hand:10,trace:12}),
+ 'logic:odd':QCAT_DEF('logic','다른 것 찾기','3-1','8-3',['3-1','8-3'],['choice'],'누리 자연탐구 참고 / 2수04-01','3세 색·모양 → 4~5세 종류 분류(🐶🐱🐰🚗) → 6세+ 속성·서식지',{choice:9,hand:13,trace:14}),
+ 'logic:pattern':QCAT_DEF('logic','색·모양 규칙','3-1','8-3',['3-1','8-3'],['choice'],'누리 자연탐구 참고 / 2수02-01','3세 ABAB → 4세 ABC → 5세 AAB/ABB → 6세 중간 빈칸',{choice:10,hand:14,trace:15}),
+ 'logic:memory':QCAT_DEF('logic','그림 순서 기억','3-2','8-3',['4-1','8-3'],['choice'],'누리 자연탐구 참고(기억)','2개 → 3개 → 3~4개 → 4~5개 → 5~6개 순서 기억',{choice:12,hand:16,trace:17}),
+ 'logic:size':QCAT_DEF('logic','크기 비교','3-1','8-3',['3-1','8-3'],['choice'],'누리 자연탐구 참고 / 2수03-06','3세 2개 비교 → 4세 3개 → 5세 4개 중 두 번째(SVG)',{choice:9,hand:13,trace:14}),
+ 'logic:classify':QCAT_DEF('logic','종류별 분류','4-1','8-3',['4-2','8-3'],['choice'],'누리 자연탐구 참고 / 2수04-01','동물·과일·탈것·문구·옷 기준 분류',{choice:10,hand:14,trace:15}),
+ 'logic:direction':QCAT_DEF('logic','위치와 방향','4-1','8-3',['4-2','8-3'],['choice'],'누리 자연탐구 참고 / 2수03-03','위·아래·왼쪽·오른쪽 → 격자 이동 위치 추론',{choice:11,hand:15,trace:16}),
+ 'logic:spatial':QCAT_DEF('logic','공간지각·도형 회전','4-2','8-3',['5-1','8-3'],['choice'],'2수03-01·02 참고','회전 도형 찾기 → 90° 회전 → 쌓기나무 개수',{choice:12,hand:16,trace:17}),
+ 'logic:deduce':QCAT_DEF('logic','논리적 추론','5-1','8-3',['5-1','8-3'],['choice'],'누리·초등 추론 참고','간단한 힌트 2~3개로 정답 찾기(순서·조건)',{choice:14,hand:18,trace:19}),
+ // ⑤ 자연·과학 (4)
+ 'nature:animal':QCAT_DEF('nature','동물 탐구·분류','3-1','8-3',['3-1','8-3'],['choice'],'누리 자연탐구 참고 / 2슬(생태)','육지·바다·하늘 동물, 먹이·서식지 특징',{choice:9,hand:13,trace:14}),
+ 'nature:season':QCAT_DEF('nature','계절과 날씨','3-1','8-3',['3-1','8-3'],['choice'],'누리 자연탐구 참고 / 2바03-02','봄·여름·가을·겨울 옷차림·날씨·활동',{choice:9,hand:13,trace:14}),
+ 'nature:plant':QCAT_DEF('nature','식물과 자람','3-1','8-3',['3-1','8-3'],['choice'],'누리 자연탐구 참고 / 2슬(식물)','열매·꽃 → 씨앗 자람 조건 → 뿌리·줄기·잎 역할',{choice:9,hand:13,trace:14}),
+ 'nature:phenomena':QCAT_DEF('nature','자연현상·과학','4-1','8-3',['4-2','8-3'],['choice'],'누리 자연탐구 / 초등 과학 참고','그림자·무지개·얼음 → 자석·빛·소리·물 상태변화',{choice:11,hand:15,trace:16}),
+ // ⑥ 생활·안전 (5)
+ 'safety:traffic':QCAT_DEF('safety','교통안전','3-1','8-3',['3-1','8-3'],['choice'],'누리 신체운동·건강 참고 / 2바01-01','신호등·횡단보도·안전벨트·길 건너기',{choice:9,hand:13,trace:14}),
+ 'safety:hygiene':QCAT_DEF('safety','위생·건강·생활 습관','3-1','8-3',['3-1','8-3'],['choice'],'누리 신체운동·건강 참고 / 2바01','손 씻기·양치질·식습관·수면·기침 예절',{choice:9,hand:13,trace:14}),
+ 'safety:tool':QCAT_DEF('safety','물건의 용도','3-1','8-3',['3-1','8-3'],['choice'],'누리 생활 탐구 참고','가위·칫솔·우산·자 등 상황에 맞는 도구',{choice:9,hand:13,trace:14}),
+ 'safety:routine':QCAT_DEF('safety','일상생활 순서','3-1','8-3',['3-1','8-3'],['choice'],'누리 건강한 생활 참고','기상→양치→등원, 손 씻기, 씨앗 자람 순서',{choice:10,hand:14,trace:15}),
+ 'safety:hazard':QCAT_DEF('safety','위험 상황 판단','3-2','8-3',['4-1','8-3'],['choice'],'누리 안전 / 2바01-02 참고','뜨거운 물·콘센트 → 낯선 사람 → 화재·지진 119 대처',{choice:10,hand:14,trace:15}),
+ // ⑦ 사회·정서 (4)
+ 'social:emotion':QCAT_DEF('social','감정 이해','3-1','8-3',['3-1','8-3'],['choice'],'누리 사회관계 참고','표정·상황에 어울리는 기쁨·슬픔·화남·걱정 이해',{choice:9,hand:13,trace:14}),
+ 'social:manners':QCAT_DEF('social','예절과 질서','3-1','8-3',['3-1','8-3'],['choice'],'누리 사회관계 참고 / 2바02','인사말·줄 서기·공공장소·식사 예절',{choice:9,hand:13,trace:14}),
+ 'social:empathy':QCAT_DEF('social','배려와 친구 관계','3-2','8-3',['4-1','8-3'],['choice'],'누리 사회관계 참고 / 2바02-02','나누기·넘어진 친구 돕기·사과와 협동',{choice:10,hand:14,trace:15}),
+ 'social:situation':QCAT_DEF('social','상황 판단·사회 역할','4-2','8-3',['5-1','8-3'],['choice'],'2슬01(우리 동네) 참고','길 잃음·분실물 대처·공정함·동네 일하는 분',{choice:11,hand:15,trace:16}),
+ // ⑧ 예술·창의 (4)
+ 'art:color':QCAT_DEF('art','색깔과 느낌','3-1','7-3',['3-1','6-3'],['choice'],'누리 예술경험 참고','색 팔레트 SVG: 기본색 → 따뜻한/차가운 색·밝기',{choice:8,hand:12,trace:14}),
+ 'art:shape':QCAT_DEF('art','모양과 무늬','3-1','8-3',['3-1','8-3'],['choice'],'누리 예술경험 참고','도형 조합 그림(집·나무·로켓), 무늬·대칭 SVG',{choice:9,hand:13,trace:15}),
+ 'art:mix':QCAT_DEF('art','색 조합(물감 섞기)','4-1','8-3',['4-2','8-3'],['choice'],'누리 예술경험 참고','물감 방울 SVG: 빨강+노랑→주황, 파랑+노랑→초록 등',{choice:9,hand:13,trace:15}),
+ 'art:express':QCAT_DEF('art','그림·음악·창의 표현','4-1','8-3',['4-2','8-3'],['choice'],'누리 예술경험 참고','그림 도구·악기 소리·분위기에 맞는 표현',{choice:10,hand:14,trace:15})
 };
 const STUDY_TYPES=Object.fromEntries(Object.entries(QUESTION_CATALOG).map(([k,v])=>[k,[v.subject,v.name]]));
 const STUDY_TYPE_KEYS=new Set(Object.keys(STUDY_TYPES));
+const isKnownTypeKey=k=>STUDY_TYPE_KEYS.has(normalizeTypeKey(k));
+const V134_NEW_TYPES=new Set(['math:shape','nature:plant','nature:phenomena','safety:hazard','social:emotion','social:manners','social:empathy','social:situation','art:color','art:shape','art:mix','art:express']);
+const HANGUL_LADDER_TYPES=new Set(['hangul:jamo','hangul:initial','hangul:emoji','hangul:easyWord']);
+const ENGLISH_LADDER_TYPES=new Set(['english:recognize','english:next','english:link','english:picture','english:easyWord']);
 const MINHU_EXCLUDED_TYPES=['english:match','english:word','english:picture','english:order','english:wordChoice','english:easyWord','hangul:word','hangul:easyWord','hangul:spelling','math:clock'];
 function stageInRange(stage,rangePair){if(!Array.isArray(rangePair)||rangePair.length!==2)return true;const idx=stageIndex(stage);return idx>=stageIndex(rangePair[0])&&idx<=stageIndex(rangePair[1])}
 function availableQuestionTypes(){return [...STUDY_TYPE_KEYS]}
@@ -159,6 +186,7 @@ function defaultQuestionTypes(role='dohu',stage=recommendedAgeStage(role)){
 // Keep V124 device-local settings as fallbacks; only explicit parent changes
 // become encrypted, per-child events. Merge each field & sub-key independently.
 const CONFIG_FIELDS=['subject','level','stage','counterScale','attackScale','questionTypes','handRatio','traceRatio','typeOverrides','raidBalance'];
+const VALID_INPUT_MODES=new Set(['choice','guided','hand']);
 function validTypeOverrideEntry(e){
  if(!e||typeof e!=='object'||Array.isArray(e))return false;
  const ks=Object.keys(e);if(!ks.length)return false;
@@ -168,22 +196,23 @@ function validTypeOverrideEntry(e){
   if(k==='stage')return v===null||isValidStage(v);
   if(k==='weight')return Number.isInteger(v)&&v>=10&&v<=300;
   if(k==='handRatio'||k==='traceRatio')return v===null||(Number.isInteger(v)&&v>=0&&v<=100);
+  if(k==='inputMode')return v===null||VALID_INPUT_MODES.has(v);
   return false;
  });
 }
 function validTypeOverrides(obj){
  if(!obj||typeof obj!=='object'||Array.isArray(obj))return false;
- const ks=Object.keys(obj);if(!ks.length||ks.length>STUDY_TYPE_KEYS.size)return false;
- return ks.every(k=>STUDY_TYPE_KEYS.has(k)&&validTypeOverrideEntry(obj[k]));
+ const ks=Object.keys(obj);if(!ks.length||ks.length>STUDY_TYPE_KEYS.size+Object.keys(LEGACY_TYPE_ALIASES).length)return false;
+ return ks.every(k=>isKnownTypeKey(k)&&validTypeOverrideEntry(obj[k]));
 }
 function validConfigPatch(p){
  if(!p||typeof p!=='object'||Array.isArray(p))return false;
  const keys=Object.keys(p);
  return keys.length>0&&keys.every(k=>CONFIG_FIELDS.includes(k)&&(
- k==='subject'?['mixed',...SUBJECT_KEYS].includes(p[k]):
+ k==='subject'?['mixed','life',...SUBJECT_KEYS].includes(p[k]):
  k==='level'?[1,2].includes(p[k]):
  k==='stage'?isValidStage(p[k]):
- k==='questionTypes'?Array.isArray(p[k])&&p[k].length>0&&p[k].length<=STUDY_TYPE_KEYS.size&&new Set(p[k]).size===p[k].length&&p[k].every(x=>STUDY_TYPE_KEYS.has(x)):
+ k==='questionTypes'?Array.isArray(p[k])&&p[k].length>0&&p[k].length<=STUDY_TYPE_KEYS.size&&new Set(p[k]).size===p[k].length&&p[k].every(isKnownTypeKey):
  k==='typeOverrides'?validTypeOverrides(p[k]):
  k==='raidBalance'?validRaidBalancePatch(p[k]):
  (k==='handRatio'||k==='traceRatio')?Number.isInteger(p[k])&&p[k]>=0&&p[k]<=100:
@@ -200,7 +229,7 @@ function roleConfig(role){
  const out={...def,stage:recStage,level:stageToLegacyLevel(recStage),questionTypes:defaultQuestionTypes(role,recStage),typeOverrides:{},raidBalance:{solo:{...RAID_BALANCE_DEFAULTS.solo},cooperative:{...RAID_BALANCE_DEFAULTS.cooperative}}};
  out.recommendedStage=recStage;out.hasExplicitStage=false;out.hasExplicitLevel=false;
  const latest={},ovLatest={},rbLatest={solo:{},cooperative:{}};
- if(['mixed',...SUBJECT_KEYS].includes(d?.subject))out.subject=d.subject;
+ if(['mixed','life',...SUBJECT_KEYS].includes(d?.subject))out.subject=d.subject==='life'?'nature':d.subject;
  if(Number(d?.level)===2)out.level=2;else if(Number(d?.level)===1)out.level=1;
  if(Number.isFinite(Number(t?.counterScale))&&(migrated||Number(t.counterScale)!==1))out.counterScale=clampScale(t.counterScale,0.7,1.8,def.counterScale);
  if(Number.isFinite(Number(t?.attackScale))&&(migrated||Number(t.attackScale)!==1))out.attackScale=clampScale(t.attackScale,0.7,1.6,def.attackScale);
@@ -212,7 +241,8 @@ function roleConfig(role){
   for(const k of Object.keys(e.config)){
    if(isLegacy&&(k==='counterScale'||k==='attackScale')&&e.config[k]===1)continue;
    if(k==='typeOverrides'){
-    for(const [tk,entry] of Object.entries(e.config.typeOverrides)){
+    for(const [rawTk,entry] of Object.entries(e.config.typeOverrides)){
+     const tk=normalizeTypeKey(rawTk);if(!STUDY_TYPE_KEYS.has(tk))continue;
      ovLatest[tk]||={};out.typeOverrides[tk]||={};
      for(const [sk,sv] of Object.entries(entry)){
       if(newer(ovLatest[tk][sk],e)){ovLatest[tk][sk]=e;out.typeOverrides[tk][sk]=sv}
@@ -229,21 +259,23 @@ function roleConfig(role){
     }
     continue;
    }
-   if(newer(latest[k],e)){latest[k]=e;out[k]=e.config[k]}
+   if(newer(latest[k],e)){latest[k]=e;out[k]=k==='subject'&&e.config[k]==='life'?'nature':e.config[k]}
   }
  }
  out.hasExplicitStage=!!latest.stage;out.hasExplicitLevel=!!latest.level;
  if(out.hasExplicitStage&&!out.hasExplicitLevel)out.level=stageToLegacyLevel(out.stage);
  if(latest.questionTypes){
-  const list=new Set(latest.questionTypes.config.questionTypes);
-  const v131List=Number(latest.questionTypes.configVersion)>=131;
-  // Preserve pre-V131 explicit selections; new V131 types use age defaultRange unless explicitly overridden.
+  const list=new Set(latest.questionTypes.config.questionTypes.map(normalizeTypeKey).filter(k=>STUDY_TYPE_KEYS.has(k)));
+  const cv=Number(latest.questionTypes.configVersion)||0;
+  const v131List=cv>=131,v134List=cv>=134;
+  // Preserve pre-V134 explicit selections & migrate life:* aliases seamlessly; new types use defaultRange unless overridden.
   const defSet=new Set(defaultQuestionTypes(role,out.stage));
   const merged=[];
   for(const k of STUDY_TYPE_KEYS){
    const ov=out.typeOverrides[k]?.enabled;
    if(typeof ov==='boolean'){if(ov)merged.push(k);continue}
    if(list.has(k)){merged.push(k);continue}
+   if(!v134List&&V134_NEW_TYPES.has(k)&&defSet.has(k)){merged.push(k);continue}
    if(!v131List&&!['math:count','math:compare','math:seq','math:calc','math:blank','math:mul','hangul:jamo','hangul:emoji','hangul:initial','hangul:word','hangul:easyWord','english:match','english:next','english:picture','english:word','english:wordChoice','english:easyWord','math:picture','math:clock','hangul:same','hangul:opposite','hangul:spelling','english:case','english:recognize','english:link','english:order','english:color','logic:pattern','logic:odd','logic:memory','logic:size','logic:match'].includes(k)&&defSet.has(k))merged.push(k);
   }
   out.questionTypes=merged;
@@ -261,15 +293,16 @@ function roleStage(role){return roleConfig(role).stage}
 function roleDifficulty(role){const {subject,level}=roleConfig(role);return {subject,level}}
 function roleTuning(role){const {counterScale,attackScale}=roleConfig(role);return {counterScale,attackScale}}
 function effectiveTypeConfig(role,typeKey,cfg=roleConfig(role)){
- const spec=QUESTION_CATALOG[typeKey],ov=cfg.typeOverrides?.[typeKey]||{},def=DEFAULT_CHILD_CONFIG[role]||DEFAULT_CHILD_CONFIG.dohu;
+ const nk=normalizeTypeKey(typeKey),spec=QUESTION_CATALOG[nk],ov=cfg.typeOverrides?.[nk]||{},def=DEFAULT_CHILD_CONFIG[role]||DEFAULT_CHILD_CONFIG.dohu;
  if(!spec)return null;
- const enabled=typeof ov.enabled==='boolean'?ov.enabled:cfg.questionTypes.includes(typeKey);
+ const enabled=typeof ov.enabled==='boolean'?ov.enabled:cfg.questionTypes.includes(nk);
  const rawStage=isValidStage(ov.stage)?ov.stage:cfg.stage;
  const stage=clampStage(rawStage,spec.minStage,spec.maxStage);
  const weight=Number.isInteger(ov.weight)?Math.max(10,Math.min(300,ov.weight)):spec.defaultWeight;
  const handRatio=Number.isInteger(ov.handRatio)?clampRatio(ov.handRatio,def.handRatio):clampRatio(cfg.handRatio,def.handRatio);
  const traceRatio=Number.isInteger(ov.traceRatio)?clampRatio(ov.traceRatio,def.traceRatio):clampRatio(cfg.traceRatio,def.traceRatio);
- return {typeKey,spec,enabled,stage,stageIsOverride:isValidStage(ov.stage),weight,handRatio,traceRatio,handIsOverride:Number.isInteger(ov.handRatio),traceIsOverride:Number.isInteger(ov.traceRatio)};
+ const inputMode=VALID_INPUT_MODES.has(ov.inputMode)?ov.inputMode:null;
+ return {typeKey:nk,spec,enabled,stage,stageIsOverride:isValidStage(ov.stage),weight,handRatio,traceRatio,handIsOverride:Number.isInteger(ov.handRatio),traceIsOverride:Number.isInteger(ov.traceRatio),inputMode};
 }
 function effectiveRaidBalance(mode='cooperative',roles=ROLES){
  const m=mode==='solo'?'solo':'cooperative',list=(roles||[]).filter(r=>ROLES.includes(r));
@@ -295,9 +328,9 @@ function setRoleConfig(role,patch){
  refreshSync();return e;
 }
 function enabledQuestionTypes(role,config=roleConfig(role)){
- const enabled=config.questionTypes.filter(k=>STUDY_TYPE_KEYS.has(k));
+ const enabled=[...new Set((config.questionTypes||[]).map(normalizeTypeKey).filter(k=>STUDY_TYPE_KEYS.has(k)))];
  const all=enabled.length?enabled:defaultQuestionTypes(role,config.stage);
- const selected=all.filter(k=>STUDY_TYPES[k][0]===config.subject);
+ const selected=config.subject==='life'?all.filter(k=>STUDY_TYPES[k][0]==='nature'||STUDY_TYPES[k][0]==='safety'):all.filter(k=>STUDY_TYPES[k][0]===config.subject);
  return config.subject==='mixed'||!selected.length?all:selected;
 }
 function counterScaleFor(roles){const list=(roles||[]).filter(r=>ROLES.includes(r));if(!list.length)return 1.4;return list.reduce((s,r)=>s+roleTuning(r).counterScale,0)/list.length}
@@ -305,7 +338,10 @@ function events(){const d=read(STORE,{dohu:{},minhu:{}});for(let i=0;i<localStor
 function merge(role,incoming){if(!ROLES.includes(role))throw Error('잘못된 프로필');for(const ev of incoming){if(!validEvent(ev))continue;const k=STORE+':'+role+':'+ev.id;if(localStorage.getItem(k)===null)localStorage.setItem(k,JSON.stringify(ev))}}
 const STUDY_LOG='familyRaidStudyLogV1';
 function validStudyStat(x){
- return !!x&&typeof x==='object'&&STUDY_TYPE_KEYS.has(x.k)&&STUDY_TYPES[x.k][0]===x.s&&(x.l===1||x.l===2)&&(x.h===0||x.h===1||x.h===2)&&
+ if(!x||typeof x!=='object')return false;
+ const nk=normalizeTypeKey(x.k);if(!STUDY_TYPE_KEYS.has(nk))return false;
+ const subjectOk=STUDY_TYPES[nk][0]===x.s||(x.s==='life'&&!!LEGACY_TYPE_ALIASES[x.k]);
+ return subjectOk&&(x.l===1||x.l===2)&&(x.h===0||x.h===1||x.h===2)&&
  (x.st===undefined||x.st===null||isValidStage(x.st))&&
  (x.re===undefined||(Number.isSafeInteger(x.re)&&x.re>=0&&x.re<=2000))&&
  (x.eu===undefined||(Number.isSafeInteger(x.eu)&&x.eu>=0&&x.eu<=2000))&&
@@ -384,9 +420,10 @@ function trainerBadges(level){return TRAINER_BADGES.filter(b=>level>=b.level)}
 function makeStudyAgg(){const empty=()=>({n:0,ok:0,sk:0,w:0,ms:0,maxMs:0,re:0,eu:0});return {totals:empty(),subjects:Object.fromEntries(SUBJECT_KEYS.map(s=>[s,empty()])),buckets:new Map(),byStage:new Map(),inputModes:{choice:empty(),hand:empty(),trace:empty()}}}
 function addStatToAgg(agg,st){
  const add=(o,x)=>{o.n+=x.n;o.ok+=x.ok;o.sk+=x.sk;o.w+=x.w;o.ms+=x.ms;o.maxMs=Math.max(o.maxMs,x.maxMs);o.re+=(x.re||0);o.eu+=(x.eu||0)};
- const stKey=isValidStage(st.st)?st.st:null,bk=st.k+'|'+(stKey||st.l)+'|'+st.h;let b=agg.buckets.get(bk);
- if(!b){b={s:st.s,k:st.k,label:STUDY_TYPES[st.k]?.[1]||st.k,l:st.l,st:stKey,h:st.h,n:0,ok:0,sk:0,w:0,ms:0,maxMs:0,re:0,eu:0};agg.buckets.set(bk,b)}
- add(b,st);if(agg.subjects[st.s])add(agg.subjects[st.s],st);add(agg.totals,st);
+ const nk=normalizeTypeKey(st.k),ns=STUDY_TYPES[nk]?.[0]||st.s;
+ const stKey=isValidStage(st.st)?st.st:null,bk=nk+'|'+(stKey||st.l)+'|'+st.h;let b=agg.buckets.get(bk);
+ if(!b){b={s:ns,k:nk,label:STUDY_TYPES[nk]?.[1]||nk,l:st.l,st:stKey,h:st.h,n:0,ok:0,sk:0,w:0,ms:0,maxMs:0,re:0,eu:0};agg.buckets.set(bk,b)}
+ add(b,st);if(agg.subjects[ns])add(agg.subjects[ns],st);add(agg.totals,st);
  const sKey=stKey||'기존 기록';let sb=agg.byStage.get(sKey);
  if(!sb){sb={stage:sKey,n:0,ok:0,sk:0,w:0,ms:0,maxMs:0,re:0,eu:0};agg.byStage.set(sKey,sb)}
  add(sb,st);
@@ -396,13 +433,15 @@ function finalizeAgg(agg){return {totals:agg.totals,subjects:agg.subjects,bucket
 function project(list,role='dohu'){
  const map=new Map(),allAgg=makeStudyAgg(),curAgg=makeStudyAgg(),byVer=new Map(),studyRecent=[],studyAllEvents=[];
  const chestsGranted=new Map(),chestsOpened=new Set(),unlockedCosmetics=new Set();
- let xp=0,oldXp=0,newXp=0,wins=0,items=0,keys=0,baseWriting=0,baseShadow=0,avatar=null,studySessions=0,soloSessions=0,coopSessions=0,unrecordedCount=0;
+ let xp=0,oldXp=0,newXp=0,wins=0,items=0,keys=0,baseWriting=0,baseShadow=0,avatar=null,studySessions=0,soloSessions=0,coopSessions=0,unrecordedCount=0,lastPlayedAt=0;
  const ensure=m=>{if(!map.has(m.id))map.set(m.id,{...cleanMon(m),writing:0,silhouette:0,raid:0,evolved:0,power:0,monXp:0,specialCount:0,awakened:false});return map.get(m.id)};
  const sorted=Object.values(list||{}).filter(validEvent).sort((a,b)=>a.at-b.at||a.id.localeCompare(b.id));
  for(const e of sorted){if(e.kind==='import')for(const m of e.items){const p=ensure(m);p[m.route]=Math.max(p[m.route],m.count)}
  if(e.kind==='itemImport'){baseWriting=Math.max(baseWriting,e.writing);baseShadow=Math.max(baseShadow,e.silhouette)}}
  items=baseWriting+baseShadow;
- for(const e of sorted){if(e.kind==='caught'){const p=ensure(e.mon);p[e.route]++;if(e.special===true)p.specialCount=(p.specialCount||0)+1;if(e.key===true)keys++;xp+=e.xp;if(e.xpVersion===2)newXp+=e.xp;else oldXp+=e.xp;if(e.reward===true)items++}else if(e.kind==='itemSpend'){items=Math.max(0,items-1)}else if(e.kind==='keySpend'){keys=Math.max(0,keys-e.count)}else if(e.kind==='win'){xp+=e.xp;if(e.xpVersion===2)newXp+=e.xp;else oldXp+=e.xp;wins++}else if(e.kind==='train'){const p=map.get(e.monId);if(p&&totalOf(p)>0)p.monXp+=e.xp}
+ for(const e of sorted){
+  if(e.kind==='study'||e.kind==='win'||e.kind==='train'||(e.kind==='caught'&&e.route==='raid')){if(Number.isFinite(e.at)&&e.at>lastPlayedAt)lastPlayedAt=e.at}
+  if(e.kind==='caught'){const p=ensure(e.mon);p[e.route]++;if(e.special===true)p.specialCount=(p.specialCount||0)+1;if(e.key===true)keys++;xp+=e.xp;if(e.xpVersion===2)newXp+=e.xp;else oldXp+=e.xp;if(e.reward===true)items++}else if(e.kind==='itemSpend'){items=Math.max(0,items-1)}else if(e.kind==='keySpend'){keys=Math.max(0,keys-e.count)}else if(e.kind==='win'){xp+=e.xp;if(e.xpVersion===2)newXp+=e.xp;else oldXp+=e.xp;wins++}else if(e.kind==='train'){const p=map.get(e.monId);if(p&&totalOf(p)>0)p.monXp+=e.xp}
  else if(e.kind==='evolve'){const p=map.get(e.from);if(p&&p[e.route]>=e.cost+1&&normalOf(p)>=e.cost){p[e.route]-=e.cost;const next=ensure(e.mon);next[e.route]++;next.monXp=Math.max(next.monXp,p.monXp)}}
  else if(e.kind==='raidEvolve'){const p=map.get(e.from);if(p&&totalOf(p)>=e.cost+1&&normalOf(p)>=e.cost){let left=e.cost;for(const route of ROSTER_ROUTES){const used=Math.min(left,p[route]);p[route]-=used;left-=used}const next=ensure(e.mon);next[e.via==='unified'?'evolved':'raid']++;next.monXp=Math.max(next.monXp,p.monXp)}}
  else if(e.kind==='upgrade'){const p=map.get(e.monId);if(p&&totalOf(p)>1&&normalOf(p)>=1){const route=ROSTER_ROUTES.find(k=>p[k]>0);p[route]--;p.power++}}
@@ -429,7 +468,13 @@ function project(list,role='dohu'){
  const byVersion={};for(const [k,a] of byVer)byVersion[k]=finalizeAgg(a);
  const study={sessions:studySessions,soloSessions,coopSessions,unrecordedCount,...finalizeAgg(allAgg),byVersion,currentVersion:{sessions:studyAllEvents.filter(ev=>Number(ev.v)===APP_VERSION).length,...finalizeAgg(curAgg)},recent20:{sessions:r20Slice.length,...finalizeAgg(r20Agg)},recent:studyRecent.slice(-12),allEvents:studyAllEvents};
  const unopenedChests=[...chestsGranted.values()].filter(c=>!chestsOpened.has(c.id)).sort((a,b)=>a.level-b.level||a.id.localeCompare(b.id));
- return {xp,wins,items,keys,...trainerProgress(oldXp,newXp),avatar:cleanAvatar(role,avatar),unopenedChests,openedChestCount:chestsOpened.size,unlockedCosmetics:[...unlockedCosmetics],study,roster:[...map.values()].filter(m=>totalOf(m)>0).map(m=>{const count=totalOf(m),specialCount=Math.min(count,m.specialCount||0),normalCount=Math.max(0,count-specialCount);return {...m,count,specialCount,normalCount,hasSpecial:specialCount>0,awakened:!!m.awakened,monLevel:monLevelOf(m.monXp)}}).sort((a,b)=>a.id-b.id)}
+ return {xp,wins,items,keys,lastPlayedAt,...trainerProgress(oldXp,newXp),avatar:cleanAvatar(role,avatar),unopenedChests,openedChestCount:chestsOpened.size,unlockedCosmetics:[...unlockedCosmetics],study,roster:[...map.values()].filter(m=>totalOf(m)>0).map(m=>{const count=totalOf(m),specialCount=Math.min(count,m.specialCount||0),normalCount=Math.max(0,count-specialCount);return {...m,count,specialCount,normalCount,hasSpecial:specialCount>0,awakened:!!m.awakened,monLevel:monLevelOf(m.monXp)}}).sort((a,b)=>a.id-b.id)}
+}
+function lastPlayTimestamp(role){
+ let best=profile(role).lastPlayedAt||0;
+ const logs=readStudyLog(role);
+ for(const row of logs){if(Number.isFinite(row?.at)&&row.at>best)best=row.at}
+ return best;
 }
 function openTreasureChest(role,chestId){
  const p=profile(role),chest=p.unopenedChests.find(c=>c.id===chestId);
@@ -575,7 +620,7 @@ function scheduleSync(role,reason='auto'){
  clearTimeout(syncTimers[role]);syncTimers[role]=setTimeout(()=>{delete syncTimers[role];return sync(role,'auto')},reason==='push'?PUSH_DELAY_MS:600)
 }
 function studySummaryText(role,p=profile(role)){const st=p.study.totals,cfg=roleConfig(role),summary=st.n?('누적 '+st.n+'문제 · 정답률 '+Math.round(st.ok*100/st.n)+'% · 평균 '+(st.ms/st.n/1000).toFixed(1)+'초 · 오답 '+st.w+'회'):'아직 레이드 풀이 기록이 없어요.';return summary+' · 단계 '+cfg.stage+' · 반격 '+Math.round(cfg.counterScale*100)+'% · 공격 '+Math.round(cfg.attackScale*100)+'%'}
-function refreshSync(){if(!root)return;for(const role of ROLES){const el=root.querySelector('[data-raid-sync="'+role+'"]');if(el)el.textContent=syncState[role];const recovery=root.querySelector('[data-legacy-recovery="'+role+'"]');if(recovery)recovery.hidden=!needsLegacyRecovery(role);const owned=root.querySelector('[data-parent-owned="'+role+'"]'),study=root.querySelector('[data-parent-study="'+role+'"]');if(owned||study){const p=profile(role);if(owned)owned.textContent='보유 '+p.roster.length+'종 '+p.roster.reduce((n,m)=>n+m.count,0)+'마리';if(study)study.textContent=studySummaryText(role,p)}
+function refreshSync(){if(!root)return;for(const role of ROLES){const el=root.querySelector('[data-raid-sync="'+role+'"]');if(el)el.textContent=syncState[role];const recovery=root.querySelector('[data-legacy-recovery="'+role+'"]');if(recovery)recovery.hidden=!needsLegacyRecovery(role);const owned=root.querySelector('[data-parent-owned="'+role+'"]'),study=root.querySelector('[data-parent-study="'+role+'"]'),lastPlay=root.querySelector('[data-parent-last-play="'+role+'"]');if(lastPlay)lastPlay.textContent=NAMES[role]+' · '+formatKstDateTime(lastPlayTimestamp(role));if(owned||study){const p=profile(role);if(owned)owned.textContent='보유 '+p.roster.length+'종 '+p.roster.reduce((n,m)=>n+m.count,0)+'마리';if(study)study.textContent=studySummaryText(role,p)}
  const subject=root.querySelector('[data-config-subject="'+role+'"]'),stageSel=root.querySelector('[data-config-stage="'+role+'"]'),level=root.querySelector('[data-config-level="'+role+'"]');
  const handSel=root.querySelector('[data-config-hand="'+role+'"]'),traceSel=root.querySelector('[data-config-trace="'+role+'"]'),cSel=root.querySelector('[data-config-counter="'+role+'"]'),aSel=root.querySelector('[data-config-attack="'+role+'"]');
  if(subject||stageSel||level||handSel||traceSel||cSel||aSel){const cfg=roleConfig(role);if(subject)subject.value=cfg.subject;if(stageSel)stageSel.value=cfg.stage;if(level)level.value=String(cfg.level);if(handSel)handSel.value=String(cfg.handRatio);if(traceSel)traceSel.value=String(cfg.traceRatio);if(cSel)cSel.value=String(cfg.counterScale);if(aSel)aSel.value=String(cfg.attackScale);
@@ -583,6 +628,7 @@ function refreshSync(){if(!root)return;for(const role of ROLES){const el=root.qu
   for(const sel of root.querySelectorAll?.('[data-type-stage="'+role+'"]')||[]){const tk=sel.dataset.questionType,ov=cfg.typeOverrides?.[tk];sel.value=isValidStage(ov?.stage)?ov.stage:''}
   for(const badge of root.querySelectorAll?.('[data-type-applied="'+role+'"]')||[]){const tk=badge.dataset.questionType,eff=effectiveTypeConfig(role,tk,cfg);if(eff)badge.textContent='적용 '+eff.stage+(eff.stageIsOverride?' (개별)':' (전체)')}
   for(const sel of root.querySelectorAll?.('[data-type-weight="'+role+'"]')||[]){const tk=sel.dataset.questionType,eff=effectiveTypeConfig(role,tk,cfg);if(eff)sel.value=String(eff.weight)}
+  for(const sel of root.querySelectorAll?.('[data-type-input-mode="'+role+'"]')||[]){const tk=sel.dataset.questionType,eff=effectiveTypeConfig(role,tk,cfg);if(eff)sel.value=eff.inputMode||''}
  }}
  for(const mode of ['solo','cooperative']){const bal=effectiveRaidBalance(mode);for(const el of root.querySelectorAll?.('[data-raid-balance-mode="'+mode+'"]')||[]){const fk=el.dataset.raidBalanceField;if(fk&&fk in bal)el.value=String(bal[fk])}}
 }
@@ -925,13 +971,242 @@ const LIFE_ROUTINE_ITEMS=[
  ['🦷','칫솔에 치약 짜기 → □ → 물로 헹구기','이 닦기',['이 닦기','과자 먹기','잠자기','신발 신기']],
  ['🌧️','비 구름 모임 → 비가 내림 → □','무지개·맑음',['무지개·맑음','달걀 낳기','씨앗 먹기','눈사람 녹기']]
 ];
+// V134 inline SVG helpers & curated unambiguous pools (>=14 items each for skip stability).
+function buildMathShapeSvg(cfg){
+ const col=cfg.color||'#38bdf8',st='#0f172a';
+ const draw={
+  circle:'<circle cx="70" cy="48" r="32" fill="'+col+'" stroke="'+st+'" stroke-width="3"/>',
+  triangle:'<polygon points="70,14 34,80 106,80" fill="'+col+'" stroke="'+st+'" stroke-width="3"/>',
+  square:'<rect x="40" y="18" width="60" height="60" rx="2" fill="'+col+'" stroke="'+st+'" stroke-width="3"/>',
+  rect:'<rect x="24" y="26" width="92" height="44" rx="2" fill="'+col+'" stroke="'+st+'" stroke-width="3"/>',
+  pentagon:'<polygon points="70,14 106,40 92,82 48,82 34,40" fill="'+col+'" stroke="'+st+'" stroke-width="3"/>',
+  hexagon:'<polygon points="70,12 104,30 104,66 70,84 36,66 36,30" fill="'+col+'" stroke="'+st+'" stroke-width="3"/>',
+  diamond:'<polygon points="70,14 106,48 70,82 34,48" fill="'+col+'" stroke="'+st+'" stroke-width="3"/>',
+  star:'<polygon points="70,12 80,36 106,38 86,56 92,82 70,68 48,82 54,56 34,38 60,36" fill="'+col+'" stroke="'+st+'" stroke-width="2.5"/>',
+  heart:'<path d="M70 80 C28 56 26 24 50 22 C62 21 68 30 70 35 C72 30 78 21 90 22 C114 24 112 56 70 80 Z" fill="'+col+'" stroke="'+st+'" stroke-width="2.5"/>',
+  oval:'<ellipse cx="70" cy="48" rx="44" ry="26" fill="'+col+'" stroke="'+st+'" stroke-width="3"/>'
+ };
+ return '<svg class="raidCueSvg" viewBox="0 0 140 96" role="img" aria-label="도형">'+(draw[cfg.shape]||draw.circle)+'</svg>';
+}
+function buildArtSvg(cfg){
+ if(cfg.kind==='swatch'){
+  return '<svg class="raidCueSvg" viewBox="0 0 160 76" role="img" aria-label="색깔 보기"><rect x="20" y="10" width="120" height="56" rx="18" fill="'+cfg.hex+'" stroke="#1e293b" stroke-width="3"/></svg>';
+ }
+ if(cfg.kind==='palette'){
+  const sw=(cfg.colors||[]).map((hex,i)=>'<circle cx="'+(36+i*42)+'" cy="38" r="18" fill="'+hex+'" stroke="#1e293b" stroke-width="2.5"/>').join('');
+  return '<svg class="raidCueSvg" viewBox="0 0 '+(30+(cfg.colors||[]).length*42)+' 76" role="img" aria-label="색깔 팔레트">'+sw+'</svg>';
+ }
+ if(cfg.kind==='mix'){
+  return '<svg class="raidCueSvg" viewBox="0 0 210 76" role="img" aria-label="물감 섞기"><circle cx="42" cy="38" r="22" fill="'+cfg.c1+'" stroke="#1e293b" stroke-width="2.5"/><text x="82" y="45" text-anchor="middle" font-size="24" font-weight="900" fill="#0f172a">+</text><circle cx="122" cy="38" r="22" fill="'+cfg.c2+'" stroke="#1e293b" stroke-width="2.5"/><text x="160" y="45" text-anchor="middle" font-size="24" font-weight="900" fill="#0f172a">=</text><rect x="176" y="18" width="28" height="40" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="2" stroke-dasharray="4 3"/><text x="190" y="46" text-anchor="middle" font-size="20" font-weight="900" fill="#334155">?</text></svg>';
+ }
+ if(cfg.kind==='house'){
+  return '<svg class="raidCueSvg" viewBox="0 0 140 96" role="img" aria-label="도형으로 만든 집"><polygon points="70,12 28,48 112,48" fill="#f87171" stroke="#1e293b" stroke-width="2.5"/><rect x="38" y="48" width="64" height="40" fill="#fde68a" stroke="#1e293b" stroke-width="2.5"/><rect x="60" y="62" width="20" height="26" fill="#92400e" stroke="#1e293b" stroke-width="2"/></svg>';
+ }
+ if(cfg.kind==='rocket'){
+  return '<svg class="raidCueSvg" viewBox="0 0 140 100" role="img" aria-label="도형 로켓"><polygon points="70,8 50,36 90,36" fill="#ef4444" stroke="#1e293b" stroke-width="2"/><rect x="50" y="36" width="40" height="44" fill="#e2e8f0" stroke="#1e293b" stroke-width="2"/><circle cx="70" cy="54" r="10" fill="#38bdf8" stroke="#1e293b" stroke-width="2"/><polygon points="50,62 36,80 50,80" fill="#f97316" stroke="#1e293b" stroke-width="1.5"/><polygon points="90,62 104,80 90,80" fill="#f97316" stroke="#1e293b" stroke-width="1.5"/></svg>';
+ }
+ if(cfg.kind==='tree'){
+  return '<svg class="raidCueSvg" viewBox="0 0 140 100" role="img" aria-label="도형 나무"><rect x="60" y="54" width="20" height="36" fill="#92400e" stroke="#1e293b" stroke-width="2"/><circle cx="70" cy="38" r="26" fill="#4ade80" stroke="#1e293b" stroke-width="2.5"/></svg>';
+ }
+ if(cfg.kind==='sym'){
+  const items=(cfg.bars||[]).map((b,i)=>'<rect x="'+(24+i*32)+'" y="'+b.y+'" width="22" height="'+b.h+'" rx="4" fill="'+b.c+'" stroke="#1e293b" stroke-width="1.5"/>').join('');
+  return '<svg class="raidCueSvg" viewBox="0 0 176 80" role="img" aria-label="무늬 대칭">'+items+'<line x1="88" y1="8" x2="88" y2="72" stroke="#ef4444" stroke-width="2" stroke-dasharray="4 3"/></svg>';
+ }
+ return '<svg class="raidCueSvg" viewBox="0 0 140 76" role="img" aria-label="모양"><circle cx="70" cy="38" r="24" fill="#60a5fa" stroke="#1e293b" stroke-width="2.5"/></svg>';
+}
+const MATH_SHAPE_BASIC=[
+ ['circle','동그라미','원','#38bdf8',0],['triangle','세모','삼각형','#f87171',3],['square','네모','사각형','#facc15',4],
+ ['rect','긴 네모','직사각형','#34d399',4],['star','별 모양','별','#fbbf24',5],['heart','하트 모양','하트','#fb7185',0],
+ ['oval','길쭉한 동그라미','타원','#a78bfa',0],['diamond','마름모','마름모','#60a5fa',4]
+];
+const MATH_SHAPE_POLY=[
+ ['triangle','삼각형',3,3,'#f87171'],['square','사각형',4,4,'#facc15'],['rect','직사각형',4,4,'#34d399'],
+ ['pentagon','오각형',5,5,'#a78bfa'],['hexagon','육각형',6,6,'#38bdf8'],['diamond','마름모',4,4,'#60a5fa']
+];
+const NATURE_PLANT_ITEMS=[
+ ['🍎','사과는 어디에서 열릴까요?','나무',['나무','바다','구름','동굴']],
+ ['🌻','해를 따라 피는 노란 꽃은?','해바라기',['해바라기','미역','선인장','버섯']],
+ ['🥔','땅속에서 자라는 채소는?','감자',['감자','사과','포도','복숭아']],
+ ['🌱','식물이 잘 자라기 위해 꼭 필요한 것은?','물과 햇빛',['물과 햇빛','사탕','장난감','비닐']],
+ ['🌳','나무가 쓰러지지 않게 땅을 붙잡는 부분은?','뿌리',['뿌리','열매','꽃잎','가지 끝']],
+ ['🍃','식물이 햇빛을 받아 숨 쉬고 양분을 만드는 곳은?','잎',['잎','뿌리','돌','모래']],
+ ['🥕','주황색이고 땅속에서 자라는 뿌리 채소는?','당근',['당근','딸기','바나나','귤']],
+ ['🍓','씨앗이 열매 바깥에 콕콕 붙은 과일은?','딸기',['딸기','복숭아','자두','수박']],
+ ['🌵','물이 적은 사막에서도 잘 자라는 식물은?','선인장',['선인장','연꽃','벼','상추']],
+ ['🌸','봄에 분홍빛으로 피는 나무의 꽃은?','벚꽃',['벚꽃','단풍잎','솔방울','눈송이']],
+ ['🌾','쌀밥이 만들어지는 식물은?','벼',['벼','사과나무','장미','대나무']],
+ ['🍉','여름에 자라는 둥글고 줄무늬 있는 과일은?','수박',['수박','귤','감','밤']],
+ ['🌰','가을에 따는 단단한 껍질의 열매는?','밤',['밤','수박','참외','오이']],
+ ['🌺','물 위에서 자라는 아름다운 꽃은?','연꽃',['연꽃','선인장','강아지풀','버드나무']]
+];
+const NATURE_PHENOMENA_ITEMS=[
+ ['🌈','비가 그치고 해가 뜨면 하늘에 보이는 일곱 색은?','무지개',['무지개','눈사람','모래바람','구름']],
+ ['🧊','물을 아주 차갑게 얼리면 무엇이 될까요?','얼음',['얼음','수증기','안개','비']],
+ ['💨','물을 끓일 때 위로 올라오는 하얀 김은?','수증기',['수증기','돌','모래','얼음']],
+ ['☀️','햇빛이 물건을 비추면 뒤쪽에 생기는 어두운 모양은?','그림자',['그림자','무지개','바람','불빛']],
+ ['🧲','자석에 잘 달라붙는 물건은?','철 클립',['철 클립','지우개','나무 조각','종이']],
+ ['🌧️','하늘의 구름에서 물방울이 떨어지는 날씨는?','비',['비','가뭄','바람만','햇살']],
+ ['⚡','천둥이 치기 전에 하늘에서 번쩍이는 빛은?','번개',['번개','무지개','달빛','안개']],
+ ['🌙','밤하늘에 모양이 조금씩 변하며 뜨는 것은?','달',['달','해바라기','무지개','태풍']],
+ ['🍃','나뭇잎을 흔들고 시원하게 부는 것은?','바람',['바람','모래','바위','유리']],
+ ['❄️','겨울에 하늘에서 하얗게 내려 쌓이는 것은?','눈',['눈','소낙비','열매','단풍']],
+ ['🔥','햇빛이 비치면 아이스크림이 어떻게 변해요?','녹아요',['녹아요','단단해져요','커져요','노래해요']],
+ ['🌊','달과 지구 사이에서 바닷물이 밀려오는 것은?','파도',['파도','불꽃','눈송이','단풍']],
+ ['🔊','북을 세게 두드리면 어떤 소리가 나요?','큰 소리',['큰 소리','아무 소리 없음','아주 작은 숨소리','색깔']],
+ ['🌋','따뜻한 물이 차가운 공기에서 식으면?','김이 줄어듦',['김이 줄어듦','불이 남','돌이 됨','모래가 됨']]
+];
+const SAFETY_HAZARD_ITEMS=[
+ ['🔥','불이 난 것을 보았을 때 먼저 할 일은?','어른·119에 알리기',['어른·119에 알리기','숨어 있기','장난치기','만져 보기']],
+ ['🔌','젖은 손으로 콘센트를 만지면 어떻게 돼요?','위험해요(감전)',['위험해요(감전)','시원해요','재미있어요','좋아요']],
+ ['☕','김이 나는 뜨거운 국을 볼 때는?','조심하고 식혀 먹기',['조심하고 식혀 먹기','바로 마시기','손 넣기','던지기']],
+ ['🚪','집에 혼자 있을 때 낯선 사람이 문을 두드리면?','열지 않고 어른 확인',['열지 않고 어른 확인','바로 열어 주기','따라 나가기','비밀번호 말하기']],
+ ['💊','병원 약이나 알약은 누구와 먹어요?','부모님·어른 확인',['부모님·어른 확인','혼자 많이 먹기','친구랑 나눠 먹기','사탕처럼 먹기']],
+ ['🌋','지진이 나면 머리를 어떻게 지켜요?','튼튼한 책상 아래로',['튼튼한 책상 아래로','창문 옆에 서기','엘리베이터 타기','뛰어다니기']],
+ ['🪟','높은 창문이나 베란다 난간에서는?','기대지 않고 떨어지기',['기대지 않고 떨어지기','올라가 보기','몸 내밀기','점프하기']],
+ ['🔪','부엌의 칼이나 뜨거운 냄비는?','만지지 않기',['만지지 않기','가지고 놀기','휘두르기','올려놓기']],
+ ['⚡','천둥·번개가 칠 때는 어디가 안전해요?','실내(집 안)',['실내(집 안)','큰 나무 아래','높은 언덕','물속']],
+ ['🐕','모르는 강아지를 만났을 때는?','주인 허락 전 만지지 않기',['주인 허락 전 만지지 않기','꼬리 잡아당기기','소리 지르기','쫓아가기']],
+ ['🏊','물놀이를 할 때 꼭 지켜야 할 일은?','준비운동·구명조끼',['준비운동·구명조끼','혼자 깊은 물 가기','뛰어들기','장난치며 누르기']],
+ ['🚧','공사장 표지판이 있는 곳에서는?','가까이 가지 않기',['가까이 가지 않기','들어가서 놀기','돌 던지기','울타리 넘기']],
+ ['🛗','엘리베이터 문이 닫힐 때는?','무리하게 손 넣지 않기',['무리하게 손 넣지 않기','몸으로 막기','발 끼우기','뛰어들기']],
+ ['🧴','세제나 소독약을 발견했을 때는?','입에 대지 않기',['입에 대지 않기','맛보기','얼굴에 바르기','마시기']]
+];
+const SOCIAL_EMOTION_ITEMS=[
+ ['😊','선물을 받고 활짝 웃을 때의 마음은?','기쁨',['기쁨','슬픔','화남','무서움']],
+ ['😢','소중한 장난감을 잃어버려 눈물이 날 때는?','슬픔',['슬픔','기쁨','신남','뿌듯함']],
+ ['😡','친구가 내 블록을 부숴서 얼굴이 빨개졌을 때는?','화남',['화남','기쁨','편안함','졸림']],
+ ['😨','캄캄한 방에서 큰 소리가 났을 때의 마음은?','무서움',['무서움','신남','기쁨','뿌듯함']],
+ ['😲','예상하지 못한 깜짝 파티를 보았을 때는?','놀람',['놀람','졸림','지루함','슬픔']],
+ ['🥹','넘어진 친구가 괜찮다고 웃을 때 드는 마음은?','안심',['안심','화남','질투','짜증']],
+ ['😌','어려운 문제를 스스로 다 풀었을 때는?','뿌듯함',['뿌듯함','무서움','슬픔','화남']],
+ ['😔','발표할 때 실수할까 봐 두근거릴 때는?','걱정',['걱정','신남','웃김','시원함']],
+ ['🥰','부모님이 꼭 안아 줄 때 느끼는 마음은?','따뜻함·행복',['따뜻함·행복','화남','무서움','슬픔']],
+ ['😤','줄을 서는데 누군가 새치기를 하면?','속상함·불편함',['속상함·불편함','기쁨','편안함','졸림']],
+ ['🥱','늦은 밤이 되어 하품이 자꾸 나올 때는?','졸림',['졸림','화남','놀람','뿌듯함']],
+ ['🥳','생일 축하 노래를 친구들이 불러 줄 때는?','신남·감사',['신남·감사','무서움','슬픔','걱정']],
+ ['🤗','친구가 내 그림을 칭찬해 주면?','기분이 좋아요',['기분이 좋아요','화가 나요','무서워요','울고 싶어요']],
+ ['😅','칭찬을 받고 살짝 부끄러울 때의 마음은?','쑥스러움',['쑥스러움','분노','무서움','지루함']]
+];
+const SOCIAL_MANNERS_ITEMS=[
+ ['🙇','아침에 선생님을 만났을 때 바른 인사는?','안녕하세요',['안녕하세요','몰라요','가세요','싫어요']],
+ ['🍽️','밥을 먹기 전에 하는 고마운 인사는?','잘 먹겠습니다',['잘 먹겠습니다','배고파','안 먹어','빨리 줘']],
+ ['🙏','밥을 다 먹은 뒤에 하는 인사는?','잘 먹었습니다',['잘 먹었습니다','다 버려','싫어','그만']],
+ ['🚶','미끄럼틀이나 놀이기구를 탈 때는?','차례대로 줄 서기',['차례대로 줄 서기','밀치기','새치기하기','끼어들기']],
+ ['📚','도서관이나 병원에서는 어떻게 말해요?','작은 목소리로',['작은 목소리로','소리 지르며','뛰면서','노래 크게']],
+ ['🚌','버스·지하철에서는 어르신께 어떻게 해요?','자리를 양보해요',['자리를 양보해요','발로 차요','밀어요','눈을 감아요']],
+ ['🤝','친구에게 부탁할 때 함께 쓰는 고운 말은?','부탁해·고마워',['부탁해·고마워','내놔','빨리 해','싫으면 마']],
+ ['📞','전화를 받을 때 바른 첫 인사는?','여보세요',['여보세요','누구야','끊어','싫어']],
+ ['🚪','닫힌 방문에 들어가기 전에는?','똑똑 노크하기',['똑똑 노크하기','발로 열기','소리치며 들어가기','몰래 엿보기']],
+ ['🎭','공연이나 영화가 시작되면 어떻게 해요?','조용히 앉아 보기',['조용히 앉아 보기','계속 떠들기','일어서서 뛰기','앞 의자 차기']],
+ ['🧹','교실에서 쓴 물건은 놀고 난 뒤?','제자리에 정리',['제자리에 정리','바닥에 두기','숨기기','던지기']],
+ ['🗣️','다른 사람이 이야기하고 있을 때는?','끝까지 들어 주기',['끝까지 들어 주기','말 끊기','귀 막기','소리 지르기']],
+ ['🍚','식사할 때 입 안에 음식이 있으면?','삼킨 뒤 말하기',['삼킨 뒤 말하기','소리 내며 뱉기','뛰어다니기','크게 소리지르기']],
+ ['🎁','친구가 선물을 건네줄 때는?','두 손으로 고맙습니다',['두 손으로 고맙습니다','한 손으로 밀기','던지기','싫다고 하기']]
+];
+const SOCIAL_EMPATHY_ITEMS=[
+ ['🩹','친구가 넘어져서 무릎이 아프다고 하면?','괜찮니? 돕기',['괜찮니? 돕기','웃으며 놀리기','그냥 지나치기','밀기']],
+ ['🍪','쿠키가 2개 있고 친구도 먹고 싶어 하면?','하나 나눠 주기',['하나 나눠 주기','혼자 숨겨 먹기','바닥에 버리기','놀리기']],
+ ['😭','친구가 울고 있을 때는 먼저 어떻게 해요?','마음을 물어봐 주기',['마음을 물어봐 주기','시끄럽다고 하기','밀치기','흉내 내기']],
+ ['🙇','실수로 친구의 그림을 찢었을 때는?','미안해, 같이 고칠까?',['미안해, 같이 고칠까?','네 잘못이야','도망가기','몰래 숨기기']],
+ ['🎨','색연필이 하나뿐인데 둘 다 쓰고 싶으면?','차례로 번갈아 쓰기',['차례로 번갈아 쓰기','부러뜨리기','숨기기','계속 싸우기']],
+ ['🤝','혼자 서 있는 새 친구를 보았을 때는?','같이 놀자고 말하기',['같이 놀자고 말하기','따돌리기','못 본 척하기','밀어내기']],
+ ['🧩','무거운 블록 상자를 친구가 혼자 들면?','같이 들어 주기',['같이 들어 주기','발로 밀기','비웃기','그냥 보기']],
+ ['🎉','친구가 달리기를 잘해 1등을 했을 때는?','박수 치며 축하하기',['박수 치며 축하하기','화내기','반칙이라고 하기','삐치기']],
+ ['🗣️','친구가 내 마음을 몰라줘서 속상할 때는?','차분히 말로 표현하기',['차분히 말로 표현하기','때리기','소리만 지르기','부수기']],
+ ['🏫','모둠 놀이를 할 때 가장 좋은 태도는?','서로 도와 협동하기',['서로 도와 협동하기','혼자만 다 하기','규칙 어기기','친구 방해하기']],
+ ['☔','비가 오는데 우산 없는 친구를 보면?','같이 쓰고 가기',['같이 쓰고 가기','혼자만 뛰어가기','놀리기','우산 빼앗기']],
+ ['🎵','친구가 발표를 떨고 있을 때는?','응원해 주기',['응원해 주기','야유하기','비웃기','떠들기']],
+ ['🧸','동생이 내 장난감을 궁금해하면?','친절하게 설명해 주기',['친절하게 설명해 주기','소리쳐 쫓기','밀치기','던지기']],
+ ['⚽','놀이 규칙을 모르는 친구에게는?','쉽게 알려 주기',['쉽게 알려 주기','못 한다고 빼기','화내기','웃기']]
+];
+const SOCIAL_SITUATION_ITEMS=[
+ ['🛍️','마트에서 가족을 놓쳐 길을 잃으면?','제자리에 멈춰 직원 도움',['제자리에 멈춰 직원 도움','주차장으로 뛰기','혼자 집 찾아 걷기','울며 밖으로 나가기']],
+ ['👛','길에서 주인 없는 지갑을 주웠을 때는?','어른·경찰서에 맡기기',['어른·경찰서에 맡기기','몰래 가지기','길에 던지기','열어 숨기기']],
+ ['🚒','불이 났을 때 신고하는 전화번호는?','119',['119','123','111','999']],
+ ['🚓','위험할 때 경찰에 도움 요청하는 번호는?','112',['112','100','119','222']],
+ ['🏥','아픈 사람을 치료해 주시는 분은?','의사·간호사',['의사·간호사','요리사','소방관','화가']],
+ ['🚒','불을 끄고 위험에서 구해 주시는 분은?','소방관',['소방관','운전기사','작곡가','미용사']],
+ ['📮','편지와 택배를 전해 주시는 분은?','우체부·집배원',['우체부·집배원','의사','수영 선수','건축가']],
+ ['🍞','빵을 맛있게 구워 주시는 분은?','제빵사',['제빵사','경찰관','치과의사','비행사']],
+ ['🌱','밭에서 채소와 곡식을 길러 주시는 분은?','농부',['농부','배우','소방관','미용사']],
+ ['⚖️','과자를 공평하게 둘이 나누려면?','똑같은 양으로 나누기',['똑같은 양으로 나누기','큰 쪽 혼자 갖기','친구는 안 주기','다 버리기']],
+ ['🗑️','공원에 쓰레기가 떨어져 있을 때는?','쓰레기통에 버리기',['쓰레기통에 버리기','더 버리기','발로 차기','숨기기']],
+ ['🚌','버스를 놓쳤을 때 바른 행동은?','다음 버스 안전하게 기다리기',['다음 버스 안전하게 기다리기','달리는 버스 쫓아가기','차도에 서기','소리치며 울기']],
+ ['⏰','친구와 약속한 시간을 지키려면?','조금 일찍 준비하기',['조금 일찍 준비하기','아무 때나 가기','잊어버리기','연락 안 하기']],
+ ['🛒','물건을 산 뒤에는 꼭 무엇을 해요?','계산하고 받기',['계산하고 받기','그냥 들고 나오기','포장 뜯고 놓기','숨기기']]
+];
+const ART_COLOR_ITEMS=[
+ ['#ef4444','이 색의 이름은?','빨강',['빨강','파랑','초록','노랑'],0],
+ ['#3b82f6','이 색의 이름은?','파랑',['파랑','빨강','노랑','주황'],0],
+ ['#facc15','이 색의 이름은?','노랑',['노랑','보라','파랑','초록'],0],
+ ['#22c55e','이 색의 이름은?','초록',['초록','빨강','분홍','파랑'],0],
+ ['#f97316','이 색의 이름은?','주황',['주황','파랑','검정','흰색'],0],
+ ['#a855f7','이 색의 이름은?','보라',['보라','초록','노랑','하양'],0],
+ ['#f472b6','이 색의 이름은?','분홍',['분홍','검정','초록','갈색'],0],
+ ['#0ea5e9','이 색의 이름은?','하늘색',['하늘색','빨강','갈색','검정'],0],
+ ['#1e293b','이 색의 이름은?','검정',['검정','흰색','노랑','분홍'],0],
+ ['#92400e','이 색의 이름은?','갈색',['갈색','하늘색','분홍','보라'],0],
+ ['#ef4444','태양·불처럼 따뜻한 느낌의 색은?','빨강·주황',['빨강·주황','파랑·하늘','검정·회색','남색·청록'],1],
+ ['#3b82f6','바다·얼음처럼 시원한 느낌의 색은?','파랑·하늘',['파랑·하늘','빨강·주황','노랑·주황','분홍·빨강'],1],
+ ['#fef08a','어두운 밤에도 밝게 보이는 색은?','밝은 노랑',['밝은 노랑','진한 검정','어두운 갈색','진한 남색'],1],
+ ['#94a3b8','흰색과 검정 사이의 색은?','회색',['회색','노랑','빨강','초록'],1]
+];
+const ART_SHAPE_ITEMS=[
+ [{kind:'house'},'집의 지붕은 어떤 모양?','세모',['세모','동그라미','별','하트']],
+ [{kind:'house'},'집의 벽과 문은 어떤 모양?','네모',['네모','세모','동그라미','마름모']],
+ [{kind:'rocket'},'로켓의 창문은 어떤 모양?','동그라미',['동그라미','세모','네모','오각형']],
+ [{kind:'rocket'},'로켓의 꼭대기 부분은?','세모',['세모','동그라미','네모','별']],
+ [{kind:'tree'},'나무의 잎 부분 모양은?','동그라미',['동그라미','네모','세모','긴 네모']],
+ [{kind:'tree'},'나무의 기둥 모양은?','네모',['네모','세모','동그라미','별']],
+ [{kind:'sym',bars:[{y:20,h:40,c:'#38bdf8'},{y:36,h:24,c:'#facc15'},{y:36,h:24,c:'#facc15'},{y:20,h:40,c:'#38bdf8'}]},'빨간 점선 양쪽 모양이 같아요. 무엇이라 할까요?','대칭',['대칭','엉킴','기울기','그림자']],
+ [{kind:'sym',bars:[{y:18,h:46,c:'#ef4444'},{y:28,h:36,c:'#22c55e'},{y:28,h:36,c:'#22c55e'},{y:18,h:46,c:'#ef4444'}]},'양쪽이 똑같은 무늬의 이름은?','대칭 무늬',['대칭 무늬','다른 무늬','깨진 무늬','없는 무늬']],
+ [{kind:'palette',colors:['#ef4444','#facc15','#ef4444','#facc15']},'같은 순서로 반복되는 것은?','무늬(패턴)',['무늬(패턴)','지우개','얼음','그림자']],
+ [{kind:'palette',colors:['#38bdf8','#38bdf8','#34d399']},'동그란 구슬로 이어 만든 것은?','동그라미 무늬',['동그라미 무늬','네모 탑','세모 지붕','긴 자']],
+ [{kind:'house'},'세모와 네모를 합쳐 그린 것은?','집',['집','자동차 바퀴','축구공','달']],
+ [{kind:'rocket'},'세모·네모·동그라미로 만든 것은?','로켓',['로켓','수박','시계','책상']],
+ [{kind:'tree'},'갈색 네모와 초록 동그라미로 그린 것은?','나무',['나무','자동차','연필','신호등']],
+ [{kind:'palette',colors:['#f87171','#fbbf24','#34d399','#60a5fa']},'여러 색을 나란히 놓은 것은?','무지개 색 배열',['무지개 색 배열','흑백 그림','단색 종이','그림자']]
+];
+const ART_MIX_ITEMS=[
+ ['#ef4444','#facc15','빨강 + 노랑 = ?','주황',['주황','초록','보라','파랑']],
+ ['#3b82f6','#facc15','파랑 + 노랑 = ?','초록',['초록','주황','보라','분홍']],
+ ['#ef4444','#3b82f6','빨강 + 파랑 = ?','보라',['보라','초록','주황','노랑']],
+ ['#ef4444','#ffffff','빨강 + 흰색 = ?','분홍',['분홍','초록','검정','갈색']],
+ ['#3b82f6','#ffffff','파랑 + 흰색 = ?','하늘색',['하늘색','주황','빨강','갈색']],
+ ['#1e293b','#ffffff','검정 + 흰색 = ?','회색',['회색','노랑','초록','보라']],
+ ['#ef4444','#22c55e','빨강 + 초록(물감) = ?','갈색',['갈색','하늘색','흰색','분홍']],
+ ['#f97316','#ffffff','주황 + 흰색 = ?','연한 살구색',['연한 살구색','파랑','검정','초록']],
+ ['#a855f7','#ffffff','보라 + 흰색 = ?','연보라',['연보라','주황','초록','검정']],
+ ['#22c55e','#ffffff','초록 + 흰색 = ?','연두',['연두','빨강','보라','검정']],
+ ['#facc15','#22c55e','노랑 + 초록 = ?','연두빛 초록',['연두빛 초록','분홍','검정','파랑']],
+ ['#ef4444','#f97316','빨강 + 주황 = ?','다홍(진한 주황)',['다홍(진한 주황)','초록','하늘색','회색']],
+ ['#3b82f6','#a855f7','파랑 + 보라 = ?','남보라',['남보라','노랑','주황','빨강']],
+ ['#facc15','#ffffff','노랑 + 흰색 = ?','연노랑',['연노랑','검정','파랑','갈색']]
+];
+const ART_EXPRESS_ITEMS=[
+ ['🖌️','물감으로 그림을 그릴 때 쓰는 도구는?','붓',['붓','망치','칫솔','숟가락']],
+ ['🖍️','기름기가 있고 진하게 칠해지는 도구는?','크레파스',['크레파스','지우개','자','물통']],
+ ['🎹','건반을 눌러 여러 음을 내는 악기는?','피아노',['피아노','북','탬버린','마라카스']],
+ ['🥁','채로 두드려 리듬을 만드는 악기는?','북',['북','피아노','리코더','바이올린']],
+ ['🎶','입으로 불어 연주하는 관악기는?','리코더',['리코더','북','캐스터네츠','트라이앵글']],
+ ['🎻','활로 줄을 켜서 소리 내는 악기는?','바이올린',['바이올린','북','피아노','심벌즈']],
+ ['🔔','철 막대로 가볍게 쳐 맑은 소리가 나는 악기는?','트라이앵글',['트라이앵글','북','기타','하모니카']],
+ ['🎵','기쁘고 신나는 노래는 보통 빠르기가?','빠르고 경쾌해요',['빠르고 경쾌해요','아주 느리고 어두워요','아무 소리 없어요','무거워요']],
+ ['🌙','아기를 재우는 자장가는 어떤 분위기?','조용하고 부드러워요',['조용하고 부드러워요','크고 시끄러워요','매우 빨라요','무서워요']],
+ ['🎨','색칠할 때 선 밖으로 나가지 않으려면?','천천히 꼼꼼하게',['천천히 꼼꼼하게','아무렇게나 휘두르기','눈 감고 칠하기','찢기']],
+ ['✂️','색종이를 반으로 접어 오리면?','똑같은 모양 두 개',['똑같은 모양 두 개','다른 모양 다섯 개','공기가 됨','물이 됨']],
+ ['🏺','부드러운 점토로 그릇이나 인형을 만드는 활동은?','찰흙 빚기',['찰흙 빚기','줄넘기','달리기','노래 부르기']],
+ ['🌈','맑고 화창한 낮 그림에 어울리는 하늘 색은?','하늘색·파랑',['하늘색·파랑','까만색만','진한 고동색만','어두운 회색만']],
+ ['👏','박자에 맞춰 손뼉을 치며 놀이하는 것은?','리듬 놀이',['리듬 놀이','받아쓰기','무게 재기','숨바꼭질']]
+];
 function traceTarget(q){
  if(!q)return null;
  if(q.task?.expected)return [q.task.expected];
  if(q.jamoPool==='initial'&&typeof q.answer==='string'&&q.answer.length===1)return [q.answer];
  if(q.typeKey==='math:clock'&&q.clockHour&&!q.clockMinute)return [...String(q.clockHour)];
  if(q.subject==='math'&&/^\d{1,2}$/.test(String(q.answer||'')))return [...String(q.answer)];
- if(q.subject==='english'&&/^[A-Z]$/.test(String(q.answer||'')))return [q.answer];
+ if((q.typeKey==='english:easyWord'||q.typeKey==='hangul:easyWord')&&q.word)return q.sizes?[...q.word]:[...String(q.word).toUpperCase()].slice(0,3);
+ if(q.subject==='english'&&/^[A-Za-z]$/.test(String(q.answer||'')))return [String(q.answer).toUpperCase()];
  if(q.typeKey==='english:link'&&q.word)return [q.word[0].toUpperCase()];
  return null;
 }
@@ -1031,6 +1306,19 @@ function generateQuestionForType(type,stage,role='dohu',avoidWords=[]){
   if(b.age<=5){const idx=range(0,6),isNext=random(2)===0,ans=MATH_DAYS[(idx+(isNext?1:6))%7];return q(isNext?'내일 요일은?':'어제 요일은?','오늘: '+MATH_DAYS[idx],ans,smallKeys(ans,MATH_DAYS,4),{svgSig:'cal:'+idx+isNext,example:'월→화→수→목→금→토→일'})}
   const idx=range(0,6),add=range(2,b.age===6?3:6),ans=MATH_DAYS[(idx+add)%7];
   return q(add+'일 뒤 요일은?','오늘: '+MATH_DAYS[idx],ans,smallKeys(ans,MATH_DAYS,4),{svgSig:'cal:'+idx+'+'+add,example:'요일 순서대로 '+add+'칸 세어 봐요'})
+ }
+ if(type==='math:shape'){
+  if(b.age<=4){
+   const item=pick(MATH_SHAPE_BASIC),col=pick(['#38bdf8','#f87171','#facc15','#34d399','#a78bfa','#fb7185']);
+   const pool=MATH_SHAPE_BASIC.map(x=>x[1]);
+   return q('어떤 모양일까요?','도형을 보고 이름 찾기',item[1],smallKeys(item[1],pool,4),{svgVisual:buildMathShapeSvg({shape:item[0],color:col}),svgSig:'shpB:'+item[0]+col,example:'둥근지 뾰족한지 잘 살펴봐요',prompt:'그림의 도형이 어떤 모양인지 골라요.'});
+  }
+  const pool=MATH_SHAPE_POLY,item=pick(pool),col=item[4];
+  if(random(2)===0){
+   const askSide=random(2)===0,ans=String(askSide?item[2]:item[3])+'개';
+   return q(askSide?'변은 모두 몇 개?':'꼭짓점은 모두 몇 개?',item[1]+'을 세어 봐요',ans,smallKeys(ans,['3개','4개','5개','6개'],4),{svgVisual:buildMathShapeSvg({shape:item[0],color:col}),svgSig:'shpC:'+item[0]+(askSide?'s':'v'),example:askSide?'곧은 선(변)을 하나씩 세어요':'뾰족한 점(꼭짓점)을 세어요',prompt:(askSide?'도형의 변이 몇 개인지':'도형의 꼭짓점이 몇 개인지')+' 골라요.'});
+  }
+  return q('도형의 이름은?','변 '+item[2]+'개 · 꼭짓점 '+item[3]+'개',item[1],smallKeys(item[1],MATH_SHAPE_POLY.map(x=>x[1]),4),{svgVisual:buildMathShapeSvg({shape:item[0],color:col}),svgSig:'shpN:'+item[0]+col,example:'변의 수를 세어 도형 이름을 찾아요',prompt:'그림의 도형 이름을 골라요.'});
  }
  // --- HANGUL ---
  if(type==='hangul:same'){const pool=[...new Set(KOREAN_WORDS.join(''))],c=pick(pool);return q('같은 글자를 찾아요',c,c,smallKeys(c,pool,4),{example:'위에 보이는 글자와 똑같은 글자!'})}
@@ -1159,29 +1447,45 @@ function generateQuestionForType(type,stage,role='dohu',avoidWords=[]){
   const pool=LOGIC_DEDUCE_ITEMS.filter(x=>x.min<=(b.age>=6?1:0)),item=pick(pool);
   return q('힌트로 맞히기',item.text,item.ans,item.opts,{svgSig:'ded:'+item.text.slice(0,12),example:'힌트를 차례로 읽어 봐요',prompt:item.text})
  }
- // --- LIFE & NATURE ---
- if(type==='life:nature'){const [emo,t,ans,opts]=pick(LIFE_NATURE_ITEMS);return q('동식물 탐구',t,ans,opts,{emoji:emo,svgSig:'nat:'+ans+t.slice(0,8),prompt:t})}
- if(type==='life:season'){const [emo,t,ans,opts]=pick(LIFE_SEASON_ITEMS);return q('계절과 날씨',t,ans,opts,{emoji:emo,svgSig:'sea:'+ans+t.slice(0,8),prompt:t})}
- if(type==='life:commonsense'){const [emo,t,ans,opts]=pick(LIFE_COMMONSENSE_ITEMS);return q('생활 상식',t,ans,opts,{emoji:emo,svgSig:'com:'+ans+t.slice(0,8),prompt:t})}
- if(type==='life:traffic'){
+ // --- NATURE, SAFETY, SOCIAL, ART (V134 8-domain expansion) ---
+ type=normalizeTypeKey(type);
+ if(type==='nature:animal'){const [emo,t,ans,opts]=pick(LIFE_NATURE_ITEMS);return q('동물 탐구·분류',t,ans,opts,{emoji:emo,svgSig:'nat:'+ans+t.slice(0,8),prompt:t})}
+ if(type==='nature:season'){const [emo,t,ans,opts]=pick(LIFE_SEASON_ITEMS);return q('계절과 날씨',t,ans,opts,{emoji:emo,svgSig:'sea:'+ans+t.slice(0,8),prompt:t})}
+ if(type==='nature:plant'){const [emo,t,ans,opts]=pick(NATURE_PLANT_ITEMS);return q('식물과 자람',t,ans,opts,{emoji:emo,svgSig:'plt:'+ans+t.slice(0,8),prompt:t})}
+ if(type==='nature:phenomena'){const [emo,t,ans,opts]=pick(NATURE_PHENOMENA_ITEMS);return q('자연현상·과학',t,ans,opts,{emoji:emo,svgSig:'phn:'+ans+t.slice(0,8),prompt:t})}
+ if(type==='safety:traffic'){
   const [emoOrLight,t,ans,opts]=pick(LIFE_TRAFFIC_ITEMS),isLight=['red','yellow','green'].includes(emoOrLight);
   return q('교통안전',t,ans,opts,{...(isLight?{svgVisual:buildSpatialSvg({kind:'traffic',light:emoOrLight})}:{emoji:emoOrLight}),svgSig:'trf:'+emoOrLight+ans,prompt:t})
  }
- if(type==='life:tool'){const [emo,t,ans,opts]=pick(LIFE_TOOL_ITEMS);return q('물건의 용도',t,ans,opts,{emoji:emo,svgSig:'tol:'+ans+t.slice(0,8),prompt:t})}
- if(type==='life:routine'){const [emo,t,ans,opts]=pick(LIFE_ROUTINE_ITEMS);return q('일상생활 순서',t,ans,opts,{emoji:emo,svgSig:'rou:'+ans+t.slice(0,8),prompt:t})}
+ if(type==='safety:hygiene'){const [emo,t,ans,opts]=pick(LIFE_COMMONSENSE_ITEMS);return q('위생·건강·생활 습관',t,ans,opts,{emoji:emo,svgSig:'com:'+ans+t.slice(0,8),prompt:t})}
+ if(type==='safety:tool'){const [emo,t,ans,opts]=pick(LIFE_TOOL_ITEMS);return q('물건의 용도',t,ans,opts,{emoji:emo,svgSig:'tol:'+ans+t.slice(0,8),prompt:t})}
+ if(type==='safety:routine'){const [emo,t,ans,opts]=pick(LIFE_ROUTINE_ITEMS);return q('일상생활 순서',t,ans,opts,{emoji:emo,svgSig:'rou:'+ans+t.slice(0,8),prompt:t})}
+ if(type==='safety:hazard'){const [emo,t,ans,opts]=pick(SAFETY_HAZARD_ITEMS);return q('위험 상황 판단',t,ans,opts,{emoji:emo,svgSig:'haz:'+ans+t.slice(0,8),prompt:t})}
+ if(type==='social:emotion'){const [emo,t,ans,opts]=pick(SOCIAL_EMOTION_ITEMS);return q('감정 이해',t,ans,opts,{emoji:emo,svgSig:'emo:'+ans+t.slice(0,8),prompt:t})}
+ if(type==='social:manners'){const [emo,t,ans,opts]=pick(SOCIAL_MANNERS_ITEMS);return q('예절과 질서',t,ans,opts,{emoji:emo,svgSig:'man:'+ans+t.slice(0,8),prompt:t})}
+ if(type==='social:empathy'){const [emo,t,ans,opts]=pick(SOCIAL_EMPATHY_ITEMS);return q('배려와 친구 관계',t,ans,opts,{emoji:emo,svgSig:'emp:'+ans+t.slice(0,8),prompt:t})}
+ if(type==='social:situation'){const [emo,t,ans,opts]=pick(SOCIAL_SITUATION_ITEMS);return q('상황 판단·사회 역할',t,ans,opts,{emoji:emo,svgSig:'sit:'+ans+t.slice(0,8),prompt:t})}
+ if(type==='art:color'){
+  const pool=ART_COLOR_ITEMS.filter(x=>x[4]<=(b.age>=5?1:0)),[hex,t,ans,opts]=pick(pool.length?pool:ART_COLOR_ITEMS);
+  return q('색깔과 느낌',t,ans,opts,{svgVisual:buildArtSvg({kind:'swatch',hex}),svgSig:'acol:'+ans+hex,prompt:t});
+ }
+ if(type==='art:shape'){const [cfg,t,ans,opts]=pick(ART_SHAPE_ITEMS);return q('모양과 무늬',t,ans,opts,{svgVisual:buildArtSvg(cfg),svgSig:'ashp:'+ans+t.slice(0,8),prompt:t})}
+ if(type==='art:mix'){const [c1,c2,t,ans,opts]=pick(ART_MIX_ITEMS);return q('색 조합(물감 섞기)',t,ans,opts,{svgVisual:buildArtSvg({kind:'mix',c1,c2}),svgSig:'amix:'+ans+c1+c2,example:'두 물감을 섞으면 어떤 색이 될까요?',prompt:t})}
+ if(type==='art:express'){const [emo,t,ans,opts]=pick(ART_EXPRESS_ITEMS);return q('그림·음악·창의 표현',t,ans,opts,{emoji:emo,svgSig:'aexp:'+ans+t.slice(0,8),prompt:t})}
  return null;
 }
 function previewQuestion(typeKey,stage,role='dohu'){
- const spec=QUESTION_CATALOG[typeKey];if(!spec)return null;
+ const nk=normalizeTypeKey(typeKey),spec=QUESTION_CATALOG[nk];if(!spec)return null;
  const st=clampStage(isValidStage(stage)?stage:recommendedAgeStage(role),spec.minStage,spec.maxStage);
- const q=generateQuestionForType(typeKey,st,role,[]);
+ const q=generateQuestionForType(nk,st,role,[]);
  if(!q)return null;
  q.subject=spec.subject;q.level=stageToLegacyLevel(st);q.stage=st;
  return q;
 }
 function question(role,config={},avoidWords=[],forcedType=null){
  const st=isValidStage(config.stage)?config.stage:(Number(config.level)===2?'5-1':Number(config.level)===1?'3-1':roleStage(role));
- const type=STUDY_TYPE_KEYS.has(forcedType)?forcedType:pick(enabledQuestionTypes(role,{...roleConfig(role),...config,stage:st}));
+ const ft=forcedType?normalizeTypeKey(forcedType):null;
+ const type=STUDY_TYPE_KEYS.has(ft)?ft:pick(enabledQuestionTypes(role,{...roleConfig(role),...config,stage:st}));
  return generateQuestionForType(type,st,role,avoidWords);
 }
 function weightedPickType(role,allowed,cfg){
@@ -1237,9 +1541,13 @@ function freshQuestion(role,previous,mode=battle?(battle.mode||(battleRoles().le
  q.subject=subject;q.level=forcedType&&[1,2].includes(previous?.level)?previous.level:stageToLegacyLevel(q.stage||baseStage);if(!isValidStage(q.stage))q.stage=baseStage;
  const def=DEFAULT_CHILD_CONFIG[role]||DEFAULT_CHILD_CONFIG.dohu;
  const tEff=effectiveTypeConfig(role,q.typeKey,cfg);
- const handRatio=mode==='solo'?0:clampRatio(tEff?.handRatio??cfg.handRatio,def.handRatio);
- const traceRatio=clampRatio(tEff?.traceRatio??cfg.traceRatio,def.traceRatio);
- const handEligible=mode!=='solo'&&((!q.choiceOnly&&!q.noHand)||(q.typeKey==='math:clock'&&!q.clockMinute));
+ const inputModeOverride=tEff?.inputMode||null;
+ const isLadderType=HANGUL_LADDER_TYPES.has(q.typeKey)||ENGLISH_LADDER_TYPES.has(q.typeKey);
+ const ladderAge=stageAge(q.stage);
+ const inMinhuLadder=(role==='minhu'||inputModeOverride==='guided')&&isLadderType&&ladderAge<=4;
+ const handRatio=mode==='solo'||inputModeOverride==='choice'||inputModeOverride==='guided'?0:(inputModeOverride==='hand'?100:clampRatio(tEff?.handRatio??cfg.handRatio,def.handRatio));
+ const traceRatio=inputModeOverride==='choice'||inputModeOverride==='hand'?0:(inputModeOverride==='guided'?100:clampRatio(tEff?.traceRatio??cfg.traceRatio,def.traceRatio));
+ const handEligible=mode!=='solo'&&((!q.choiceOnly&&!q.noHand)||(q.typeKey==='math:clock'&&!q.clockMinute)||(inMinhuLadder&&['3-3','4-1','4-2','4-3'].includes(q.stage)&&!q.noHand));
  const canHand=handRatio>0&&handEligible;
  if(forcedType&&typeof previous?.hand==='boolean'){
   q.hand=handEligible&&previous.hand;
@@ -1263,17 +1571,55 @@ function freshQuestion(role,previous,mode=battle?(battle.mode||(battleRoles().le
   else if(recentElig.length>=6&&recentTrace===0&&traceRatio>=10)q.trace=true;
   else q.trace=random(100)<traceRatio;
  }else q.trace=false;
+ // V134 Minhu 6-stage Hangul/English writing ladder (3-1 directTrace .. 4-3 wordWrite).
+ // Guarantees NO unguided blank writing on Minhu 3-1 and uppercase-only English writing.
+ if(role==='minhu'&&q.subject==='english'&&isLadderType&&/^[a-z]$/.test(String(q.answer||''))&&(q.hand||q.trace||inputModeOverride==='guided')){
+  q.answer=String(q.answer).toUpperCase();q.caseSensitive=false;q.upperTrace=true;
+ }
+ if(inMinhuLadder){
+  const forceGuidedWrite=inputModeOverride==='guided';
+  const stageKey=q.stage;
+  const allowLadderHand=mode!=='solo'&&!q.noHand&&q.typeKey!=='english:link';
+  if(stageKey==='3-1'&&role==='minhu'&&(q.hand||q.trace||forceGuidedWrite)){
+   q.hand=false;q.trace=true;q.directTrace=true;q.writeMode='directTrace';
+  }else if(stageKey==='3-1'&&(q.trace||forceGuidedWrite)){
+   q.hand=false;q.trace=true;q.directTrace=true;q.writeMode='directTrace';
+  }else if(stageKey==='3-2'&&(q.trace||forceGuidedWrite)){
+   q.hand=false;q.trace=true;q.directTrace=false;q.writeMode='choiceTrace';
+  }else if(stageKey==='3-3'&&(q.trace||q.hand||forceGuidedWrite)){
+   const tgt=traceTarget(q);
+   if(tgt&&q.typeKey!=='english:link'){q.copyModel=tgt.join('');q.writeMode='copyModel';if(mode!=='solo'){q.hand=true;q.trace=false;q.directTrace=false}else{q.hand=false;q.trace=false;q.directTrace=false}}
+  }else if(stageKey==='4-1'&&(q.trace||q.hand||forceGuidedWrite)){
+   q.writeMode='hintWrite';
+   q.writeHint=q.subject==='english'?(q.emoji?q.emoji+' 영어 첫 소리를 떠올려 대문자로 써 봐요':'알파벳 순서와 소리를 떠올려 써 봐요'):(q.emoji?q.emoji+' 소리를 천천히 말하며 빈칸 글자를 써 봐요':'빈칸의 자음·모음 모양을 떠올려 써 봐요');
+   if(allowLadderHand){q.hand=true;q.trace=false;q.directTrace=false}
+  }else if(stageKey==='4-2'&&(q.trace||q.hand||forceGuidedWrite)){
+   q.writeMode='freeWrite';
+   if(allowLadderHand){q.hand=true;q.trace=false;q.directTrace=false}
+  }else if(stageKey==='4-3'&&(q.trace||q.hand||forceGuidedWrite)){
+   q.writeMode='wordWrite';
+   if(allowLadderHand){q.hand=true;q.trace=false;q.directTrace=false}
+  }
+  if(forcedType&&previous?.directTrace&&q.trace)q.directTrace=true;
+ }
+ if(role==='minhu'&&q.stage==='3-1'&&isLadderType&&q.hand){
+  q.hand=false;q.trace=true;q.directTrace=true;q.writeMode='directTrace';
+ }
+ // Keep english:link stage 1 as choice first before stage 2 tracing
+ if(q.typeKey==='english:link'){q.hand=false;if(q.directTrace){q.directTrace=false;q.writeMode='choiceTrace'}}
+ // Ensure uppercase English answers still match lowercase handwriting recognizer output.
+ if(q.hand&&q.subject==='english'&&q.typeKey!=='english:match'){q.caseSensitive=false;if(role==='minhu')q.upperTrace=true}
  if(role==='dohu'&&subject==='hangul'&&!q.choiceOnly){q.keyboard='ko';if(q.sizes){q.answer=expandKeys(jamo(q.word));q.sizes=[...q.word].map(c=>expandKeys(jamo(c)).length)}else if(q.task)q.answer=expandKeys(q.task.expected);else if(q.jamoPool)q.answer=expandKeys(q.answer)}
  if(role==='dohu'&&subject==='english'&&!q.choiceOnly)q.keyboard='en';
  all[role]=[...history,{subject,key:signature(q),word:q.word||'',hand:q.hand,handElig:canHand,trace:q.trace,traceElig:canTrace}].slice(-96);try{localStorage.setItem(Q_HISTORY,JSON.stringify(all))}catch{}return q
 }
-function inferTypeKey(q){if(q?.typeKey&&STUDY_TYPE_KEYS.has(q.typeKey))return q.typeKey;if(!q?.subject)return null;if(q.subject==='math')return q.title==='개수 세기'?'math:count':q.title==='빈칸 채우기'?'math:blank':'math:calc';if(q.subject==='hangul')return q.sizes?'hangul:word':'hangul:jamo';if(q.subject==='english')return q.title==='같은 글자'?'english:match':q.title==='다음 글자'?'english:next':'english:word';return null}
+function inferTypeKey(q){if(q?.typeKey){const nk=normalizeTypeKey(q.typeKey);if(STUDY_TYPE_KEYS.has(nk))return nk}if(!q?.subject)return null;if(q.subject==='math')return q.title==='개수 세기'?'math:count':q.title==='빈칸 채우기'?'math:blank':'math:calc';if(q.subject==='hangul')return q.sizes?'hangul:word':'hangul:jamo';if(q.subject==='english')return q.title==='같은 글자'?'english:match':q.title==='다음 글자'?'english:next':'english:word';return null}
 function readStudyLog(role){const all=read(STUDY_LOG,{});return Array.isArray(all[role])?all[role]:[]}
 function appendStudyLog(role,entry){try{const all=read(STUDY_LOG,{});const list=Array.isArray(all[role])?all[role]:[];list.push(entry);all[role]=list.slice(-600);localStorage.setItem(STUDY_LOG,JSON.stringify(all))}catch{}}
 function recordStudyAttempt(cur,role,p,{solved=false,skipped=false,autoSkip=false}={}){
  if(!cur||!p?.q||!ROLES.includes(role))return;
  const k=inferTypeKey(p.q);if(!k)return;
- const s=STUDY_TYPES[k][0],st=isValidStage(p.q.stage)?p.q.stage:roleStage(role),l=p.q.level===2?2:stageToLegacyLevel(st),h=p.traceUsed||p.tracePhase?2:(!!p.q.hand&&cur.mode!=='solo'&&(cur.roles||[]).length>1?1:0);
+ const s=STUDY_TYPES[k][0],st=isValidStage(p.q.stage)?p.q.stage:roleStage(role),l=p.q.level===2?2:stageToLegacyLevel(st),h=(p.traceUsed||p.tracePhase||!!p.q.directTrace)?2:(!!p.q.hand&&cur.mode!=='solo'&&(cur.roles||[]).length>1?1:0);
  const now=Date.now(),ms=Math.max(0,Math.min(180000,Math.round(now-(p.qAt||now)))),w=Math.max(0,Math.min(20,Number(p.wrong||0)));
  const re=Math.max(0,Math.min(20,Number(p.recogFail||0))),eu=Math.max(0,Math.min(20,Number(p.recogUncertain||0)));
  cur.study||={};cur.study[role]||={};
@@ -1297,13 +1643,13 @@ function flushStudy(cur){
 function studyInputLabel(h){return h===2?'따라 쓰기':h===1?'손글씨':'선택·키패드'}
 function studyStatus(b){const valid=Math.max(0,b.n-(b.sk||0)),acc=valid?b.ok/valid:0,avgSec=valid?b.ms/valid/1000:0,avgW=valid?b.w/valid:0;if(!valid)return ['ok','넘김 위주'];if(acc<0.65||avgW>=0.9||avgSec>=16)return ['hard','어려움'];if(acc>=0.88&&avgW<=0.2&&avgSec<=7.5)return ['easy','쉬움'];return ['ok','적정']}
 function recommendTypeStage(role,typeKey,stage,studyObj=profile(role).study){
- const spec=QUESTION_CATALOG[typeKey];if(!spec||!isValidStage(stage))return {ready:false,status:'hold',action:'hold',currentStage:stage,targetStage:stage,valid:0,ok:0,sk:0,w:0,re:0,eu:0,acc:0,avgSec:0,reason:'유형 정보를 확인하지 못했어요.'};
+ const nk=normalizeTypeKey(typeKey),spec=QUESTION_CATALOG[nk];if(!spec||!isValidStage(stage))return {ready:false,status:'hold',action:'hold',currentStage:stage,targetStage:stage,valid:0,ok:0,sk:0,w:0,re:0,eu:0,acc:0,avgSec:0,reason:'유형 정보를 확인하지 못했어요.'};
  const eventsList=(studyObj?.allEvents||[]).filter(ev=>Number(ev.v)>=131).slice().reverse();
  let valid=0,ok=0,sk=0,w=0,re=0,eu=0,ms=0,budgetMsSum=0;
  const budgets=spec.speedBudgetSec||{choice:10,hand:16,trace:18};
  for(const ev of eventsList){
   for(const x of ev.stats||[]){
-   if(x.k!==typeKey||x.st!==stage)continue;
+   if(normalizeTypeKey(x.k)!==nk||x.st!==stage)continue;
    const v=Math.max(0,x.n-(x.sk||0)),mk=x.h===2?'trace':x.h===1?'hand':'choice';
    valid+=v;ok+=x.ok;sk+=(x.sk||0);w+=x.w;re+=(x.re||0);eu+=(x.eu||0);ms+=x.ms;budgetMsSum+=v*((budgets[mk]||12)*1000);
   }
@@ -1368,15 +1714,17 @@ function studyCsv(role){
  return '\uFEFF'+lines.join('\n');
 }
 function raidQuestionSpeech(q,useHand,useTrace=false){
- if(useTrace)return {text:'회색 글자를 천천히 따라 써 보세요.',lang:'ko-KR'};
+ if(useTrace||q.directTrace)return {text:'회색 글자를 천천히 따라 써 보세요.',lang:'ko-KR'};
+ if(useHand&&q.copyModel)return {text:'위에 있는 예시 글자를 보고 똑같이 써 보세요.',lang:'ko-KR'};
  let text=q.prompt||q.listen,lang=q.prompt?'ko-KR':q.lang||'ko-KR';
- if(q.typeKey==='english:next'){if(q.title.includes('앞'))text=useHand?'앞 알파벳을 소문자로 써 보세요.':'빈칸에 들어갈 앞 알파벳을 찾아요.';else text=useHand?'다음 알파벳을 소문자로 써 보세요.':'다음 알파벳을 찾아요.';lang='ko-KR'}
+ if(q.typeKey==='english:next'){if(q.title.includes('앞'))text=useHand?(q.upperTrace?'앞 알파벳을 대문자로 써 보세요.':'앞 알파벳을 소문자로 써 보세요.'):'빈칸에 들어갈 앞 알파벳을 찾아요.';else text=useHand?(q.upperTrace?'다음 알파벳을 대문자로 써 보세요.':'다음 알파벳을 소문자로 써 보세요.'):'다음 알파벳을 찾아요.';lang='ko-KR'}
+ if(q.typeKey==='english:recognize'&&useHand)return {text:'보이는 알파벳 대문자를 빈칸에 써 보세요.',lang:'ko-KR'};
  if(q.typeKey==='english:match'){text=useHand?'대문자와 같은 소문자를 써 보세요.':'대문자와 같은 소문자를 찾아요.';lang='ko-KR'}
  if(q.typeKey==='english:case'){text='보이는 글자가 대문자인지 소문자인지 골라요.';lang='ko-KR'}
  if(q.typeKey==='english:wordChoice'){text='그림에 알맞은 영어 단어를 골라요.';lang='ko-KR'}
  if(q.typeKey==='math:clock'){text=useHand&&!q.clockMinute?'시계를 보고 몇 시인지 숫자로 써 보세요.':'시계가 몇 시인지 골라요.';lang='ko-KR'}
  if(q.typeKey==='english:word'&&!q.prompt){return {text:q.listen||q.word||'',lang:'en-US'}}
- if(q.choiceOnly)return {text:text||q.title||'알맞은 답을 골라요.',lang};
+ if(q.choiceOnly&&!useHand)return {text:text||q.title||'알맞은 답을 골라요.',lang};
  if(useHand)switch(inferTypeKey(q)){
   case 'math:count':text='동그라미가 몇 개인지 세고 숫자를 써 보세요.';break;
   case 'math:compare':text=q.title.includes('작은')?'두 수 중에서 더 작은 숫자를 써 보세요.':'두 수 중에서 더 큰 숫자를 써 보세요.';break;
@@ -1387,7 +1735,8 @@ function raidQuestionSpeech(q,useHand,useTrace=false){
   case 'math:wordProblem':text=(q.visual||'')+' 알맞은 숫자를 써 보세요.';break;
   case 'math:calc':case 'math:blank':text='빈칸에 알맞은 숫자를 써 보세요.';break;
   case 'english:match':text='대문자와 같은 소문자를 써 보세요.';break;
-  case 'english:next':text=q.title.includes('앞')?'앞 알파벳을 소문자로 써 보세요.':'다음 알파벳을 소문자로 써 보세요.';break;
+  case 'english:next':text=q.title.includes('앞')?(q.upperTrace?'앞 알파벳을 대문자로 써 보세요.':'앞 알파벳을 소문자로 써 보세요.'):(q.upperTrace?'다음 알파벳을 대문자로 써 보세요.':'다음 알파벳을 소문자로 써 보세요.');break;
+  case 'english:picture':text=q.upperTrace?'그림의 첫 알파벳을 대문자로 써 보세요.':'그림의 첫 알파벳을 써 보세요.';break;
   case 'english:easyWord':text='그림과 뜻을 보고 영어 단어를 한 글자씩 써 보세요.';break;
   case 'hangul:jamo':text=q.word+'. 빈칸에 맞는 글자를 써 보세요. '+q.word+'.';break;
   case 'hangul:emoji':text=q.task?(q.word+'. 그림을 보고 빈칸에 맞는 글자를 써 보세요.'):'그림을 보고 알맞은 단어를 써 보세요.';break;
@@ -1399,7 +1748,7 @@ function raidQuestionSpeech(q,useHand,useTrace=false){
 function maybeAutoSpeak(role){
  if(!battle||battle.phase!=='battle')return;
  const p=battle.players?.[role];if(!p?.q)return;
- const useHand=!!p.q.hand&&battleRoles().length>1&&battle.mode!=='solo',useTrace=!!p.tracePhase;
+ const useHand=!!p.q.hand&&battleRoles().length>1&&battle.mode!=='solo',useTrace=!!p.tracePhase||(!!p.q.directTrace&&!!traceTarget(p.q));
  const modeTag=useTrace?'T':useHand?'H':'C',key=role+':'+(inferTypeKey(p.q)||p.q.title)+':'+modeTag;
  battle.spokenTypes||=new Set();
  if(battle.spokenTypes.has(key))return;
@@ -2010,8 +2359,178 @@ function raidBalanceSaveRole(){
  if(activeRole())return activeRole();
  return ROLES.find(r=>validCode(codeText(settings().codes[r])))||'dohu';
 }
+let aiAnalysisLoadPromise=null;
+function loadAiAnalysisModule(){
+ if(window.PokedexAiAnalysis)return Promise.resolve(window.PokedexAiAnalysis);
+ if(aiAnalysisLoadPromise)return aiAnalysisLoadPromise;
+ aiAnalysisLoadPromise=new Promise(resolve=>{
+  if(typeof document==='undefined'||!document.head?.append){resolve(null);return}
+  const s=document.createElement('script');
+  s.src='js/ai-analysis.js?v='+APP_VERSION;
+  s.async=true;
+  s.onload=()=>resolve(window.PokedexAiAnalysis||null);
+  s.onerror=()=>{aiAnalysisLoadPromise=null;resolve(null)};
+  document.head.append(s);
+ });
+ return aiAnalysisLoadPromise;
+}
+function buildAiAnalysisContext(){
+ return {
+  storage:localStorage,
+  getToken:raidAiToken,
+  fetch:globalThis.fetch,
+  profile,
+  roleConfig,
+  effectiveTypeConfig,
+  normalizeTypeKey,
+  stepStage,
+  QUESTION_CATALOG
+ };
+}
+function buildAiBatchPatch(role,learner,selectedOnly=false,edits=null){
+ const cfg=roleConfig(role),patch={},ov={};
+ if(!learner)return null;
+ const hr=edits?.handRatio!==undefined?clampRatio(edits.handRatio,cfg.handRatio):learner.recommendedHandRatio;
+ const tr=edits?.traceRatio!==undefined?clampRatio(edits.traceRatio,cfg.traceRatio):learner.recommendedTraceRatio;
+ const applyRatios=!selectedOnly||edits?.ratioChecked;
+ if(applyRatios&&Number.isInteger(hr)&&hr!==cfg.handRatio)patch.handRatio=hr;
+ if(applyRatios&&Number.isInteger(tr)&&tr!==cfg.traceRatio)patch.traceRatio=tr;
+ for(const rec of learner.typeRecommendations||[]){
+  if(selectedOnly&&!edits?.types?.[rec.typeKey]?.checked)continue;
+  const eff=effectiveTypeConfig(role,rec.typeKey,cfg);if(!eff)continue;
+  const eEntry=edits?.types?.[rec.typeKey];
+  const targetStage=eEntry?.stage||((rec.action==='up'||rec.action==='down')?rec.recommendedStage:rec.currentStage);
+  const targetWeight=eEntry?.weight!==undefined?Number(eEntry.weight):rec.recommendedWeight;
+  const sub={};
+  if(isValidStage(targetStage)&&targetStage!==eff.stage)sub.stage=targetStage;
+  if(Number.isInteger(targetWeight)&&targetWeight>=10&&targetWeight<=300&&targetWeight!==eff.weight)sub.weight=targetWeight;
+  if(Object.keys(sub).length)ov[rec.typeKey]=sub;
+ }
+ if(Object.keys(ov).length)patch.typeOverrides=ov;
+ return Object.keys(patch).length?patch:null;
+}
+function openAiAnalysisModal(entry,statusMsg=''){
+ if(!root)return;
+ for(const old of root.querySelectorAll?.('.raidAiModalBackdrop')||[])old.remove();
+ const backdrop=$r('div','raidAiModalBackdrop');
+ backdrop.setAttribute('role','dialog');
+ backdrop.setAttribute('aria-modal','true');
+ backdrop.setAttribute('aria-label','Gemini AI 일일 학습 분석');
+ const modal=$r('div','raidAiModal');
+ const head=$r('div','raidAiModalHead');
+ head.append($r('h2','','🤖 AI 일일 학습 분석'));
+ const closeModal=()=>backdrop.remove();
+ const xBtn=button('✕',closeModal,'raidExit raidAiClose');xBtn.setAttribute('aria-label','닫기');
+ head.append(xBtn);modal.append(head);
+ const body=$r('div','raidAiModalBody');
+ if(!entry){
+  body.append($r('p','raidAiStatusMsg',statusMsg||'오늘 학습 분석 결과가 아직 없어요.'));
+  modal.append(body);
+  const footer=$r('div','raidAiFooter');
+  const later=button('나중에 보기',closeModal);later.dataset.aiDismiss='1';
+  footer.append(later);modal.append(footer);backdrop.append(modal);root.append(backdrop);
+  return;
+ }
+ const roleList=deviceMode()==='personal'&&activeRole()?[activeRole()]:ROLES;
+ const edits={dohu:{ratioChecked:false,types:{}},minhu:{ratioChecked:false,types:{}}};
+ for(const role of roleList){
+  const learner=entry.learners?.[role];if(!learner)continue;
+  const sec=$r('section','raidAiSection');sec.dataset.aiRoleSection=role;
+  sec.append($r('h3','','['+NAMES[role]+' AI 학습 분석]'),$r('small','raidAiMeta','분석 일시: '+(entry.analyzedLabel||formatKstDateTime(entry.analyzedAt))));
+  if(learner.summary)sec.append($r('p','raidAiSummary',learner.summary));
+  if(learner.recommendedHandRatio!==learner.currentHandRatio||learner.recommendedTraceRatio!==learner.currentTraceRatio){
+   sec.append($r('div','raidAiRatioNote','입력 비율 제안: 손글씨 '+learner.currentHandRatio+'% → '+learner.recommendedHandRatio+'% · 따라 쓰기 '+learner.currentTraceRatio+'% → '+learner.recommendedTraceRatio+'%'));
+  }
+  const recs=learner.typeRecommendations||[];
+  if(!recs.length){sec.append($r('p','raidAiEmpty','V131+ 세부 난이도 집계 기록이 아직 없어요.'))}
+  for(const rec of recs.slice(0,12)){
+   const card=$r('div','raidAiCard raidAiCard_'+rec.action);card.dataset.aiCard=role+':'+rec.typeKey;
+   const subLabel=SUBJECT_NAMES[rec.subject]||rec.subject;
+   const actionLabel=rec.action==='up'?rec.currentStage+' → '+rec.recommendedStage+' 상향 추천':rec.action==='down'?rec.currentStage+' → '+rec.recommendedStage+' 하향 추천':rec.action==='hold'?rec.currentStage+' 보류 (표본 부족)':rec.currentStage+' 유지 추천';
+   card.append($r('strong','raidAiCardTitle',subLabel+' · '+rec.name),$r('span','raidAiActionBadge',actionLabel),$r('small','raidAiReason',rec.reason||'집계 통계 기반 안내'));
+   sec.append(card);
+  }
+  body.append(sec);
+ }
+ // Detail adjustment panel (hidden until "상세 조정" is clicked)
+ const detailPanel=$r('div','raidAiDetailPanel');detailPanel.hidden=true;detailPanel.dataset.aiDetailPanel='1';
+ for(const role of roleList){
+  const learner=entry.learners?.[role];if(!learner)continue;
+  const cfg=roleConfig(role),dSec=$r('div','raidAiDetailRole');dSec.append($r('h4','',NAMES[role]+' 상세 조정'));
+  edits[role].handRatio=learner.recommendedHandRatio;edits[role].traceRatio=learner.recommendedTraceRatio;
+  const ratioRow=$r('div','raidAiDetailRatios'),rChk=$r('input');rChk.type='checkbox';
+  rChk.checked=learner.recommendedHandRatio!==learner.currentHandRatio||learner.recommendedTraceRatio!==learner.currentTraceRatio;
+  edits[role].ratioChecked=rChk.checked;rChk.onchange=()=>{edits[role].ratioChecked=rChk.checked};
+  const hSel=$r('select'),tSel=$r('select');
+  for(const v of [0,10,15,20,25,30,35,40,50,65,80,100]){const op=$r('option','',v+'%');op.value=String(v);hSel.append(op);const op2=$r('option','',v+'%');op2.value=String(v);tSel.append(op2)}
+  hSel.value=String(learner.recommendedHandRatio);tSel.value=String(learner.recommendedTraceRatio);
+  hSel.onchange=()=>{edits[role].handRatio=Number(hSel.value);rChk.checked=true;edits[role].ratioChecked=true};
+  tSel.onchange=()=>{edits[role].traceRatio=Number(tSel.value);rChk.checked=true;edits[role].ratioChecked=true};
+  const rLb=$r('label','raidTypeCheck');rLb.append(rChk,$r('span','','손글씨·따라쓰기 비율 적용'));
+  const hw=$r('label','raidMiniField');hw.append($r('span','','손글씨'),hSel);
+  const tw=$r('label','raidMiniField');tw.append($r('span','','따라쓰기'),tSel);
+  ratioRow.append(rLb,hw,tw);dSec.append(ratioRow);
+  for(const rec of learner.typeRecommendations||[]){
+   const spec=QUESTION_CATALOG[rec.typeKey];if(!spec)continue;
+   const row=$r('div','raidAiDetailRow'),chk=$r('input');chk.type='checkbox';
+   const actionable=rec.action==='up'||rec.action==='down'||rec.recommendedWeight!==rec.currentWeight;
+   chk.checked=actionable;chk.dataset.aiCheck=role+':'+rec.typeKey;
+   edits[role].types[rec.typeKey]={checked:actionable,stage:rec.recommendedStage,weight:rec.recommendedWeight};
+   chk.onchange=()=>{edits[role].types[rec.typeKey].checked=chk.checked};
+   const stSel=$r('select');stSel.dataset.aiStage=role+':'+rec.typeKey;
+   for(const s of CURRICULUM_STAGES){if(!stageInRange(s.id,[spec.minStage,spec.maxStage]))continue;const op=$r('option','',s.id);op.value=s.id;stSel.append(op)}
+   stSel.value=rec.recommendedStage;stSel.onchange=()=>{edits[role].types[rec.typeKey].stage=stSel.value;chk.checked=true;edits[role].types[rec.typeKey].checked=true};
+   const wtSel=$r('select');wtSel.dataset.aiWeight=role+':'+rec.typeKey;
+   for(const [wv,wl] of [[50,'0.5×'],[100,'1×'],[150,'1.5×'],[200,'2×'],[300,'3×']]){const op=$r('option','',wl);op.value=String(wv);wtSel.append(op)}
+   wtSel.value=String(rec.recommendedWeight);wtSel.onchange=()=>{edits[role].types[rec.typeKey].weight=Number(wtSel.value);chk.checked=true;edits[role].types[rec.typeKey].checked=true};
+   const lb=$r('label','raidTypeCheck');lb.append(chk,$r('span','',rec.name));
+   row.append(lb,stSel,wtSel);dSec.append(row);
+  }
+  detailPanel.append(dSec);
+ }
+ const applySelected=button('선택한 변경만 적용',()=>{
+  let applied=0;
+  for(const role of roleList){const patch=buildAiBatchPatch(role,entry.learners?.[role],true,edits[role]);if(patch){try{setRoleConfig(role,patch);applied++}catch(e){alert(e.message)}}}
+  closeModal();if(applied&&root&&parentUnlocked)renderSettings();
+ },'raidPrimary');applySelected.dataset.aiApplySelected='1';
+ detailPanel.append(applySelected);body.append(detailPanel);modal.append(body);
+ const footer=$r('div','raidAiFooter');
+ const applyAll=button('추천 변경 적용',()=>{
+  let applied=0;
+  for(const role of roleList){const patch=buildAiBatchPatch(role,entry.learners?.[role],false,null);if(patch){try{setRoleConfig(role,patch);applied++}catch(e){alert(e.message)}}}
+  closeModal();if(applied&&root&&parentUnlocked)renderSettings();
+ },'raidPrimary');applyAll.dataset.aiApplyAll='1';
+ const detailBtn=button('상세 조정',()=>{detailPanel.hidden=!detailPanel.hidden});detailBtn.dataset.aiDetailToggle='1';
+ const laterBtn=button('나중에 보기',closeModal);laterBtn.dataset.aiDismiss='1';
+ footer.append(applyAll,detailBtn,laterBtn);modal.append(footer);
+ backdrop.append(modal);root.append(backdrop);
+}
+async function triggerDailyAiAnalysis({manual=false,nowMs=Date.now()}={}){
+ const mod=await loadAiAnalysisModule();
+ if(!root||!parentUnlocked||!root.classList.contains('raidSettingsScreen'))return null;
+ if(!mod){if(manual)openAiAnalysisModal(null,'AI 분석 모듈을 불러오지 못했어요. 게임과 부모 설정은 정상 이용할 수 있어요.');return null}
+ const dateKey=mod.kstParts(nowMs).dateKey;
+ const cached=mod.getCachedAnalysis(localStorage,dateKey);
+ if(cached){
+  if(manual){openAiAnalysisModal(cached);return {status:'cached',analysis:cached,calledApi:false}}
+  if(!cached.popupShown){mod.markPopupShown(localStorage,dateKey);openAiAnalysisModal(cached)}
+  return {status:'cached',analysis:cached,calledApi:false};
+ }
+ const res=await mod.runDailyAnalysis(buildAiAnalysisContext(),{force:false,nowMs});
+ if(!root||!parentUnlocked||!root.classList.contains('raidSettingsScreen'))return res;
+ if(res?.analysis){
+  if(manual||!res.analysis.popupShown){mod.markPopupShown(localStorage,res.analysis.dateKey);openAiAnalysisModal(res.analysis)}
+ }else if(manual){
+  openAiAnalysisModal(null,res?.reason||'오늘 분석 결과를 준비하지 못했어요.');
+ }
+ return res;
+}
 function renderSettings(){if(!root||!parentUnlocked)return;const body=shell('기기 연결 · 부모 설정');const cfg=settings(),layout=$r('div','raidRosterGrid raidSettingsGrid'+(deviceMode()==='personal'?' raidSettingsPersonal':' raidSettingsShared'));const kind=$r('div','raidDeviceChoices');kind.append($r('label','','기기 종류'));const kinds=$r('div','raidModeChoice');for(const [value,label] of [['phone','스마트폰'],['tablet','일반 태블릿'],['large','대형 태블릿']]){const wrap=$r('label'),check=$r('input');check.type='radio';check.name='raidDeviceKind';check.checked=deviceKind()===value;check.onchange=()=>{const now=settings();now.deviceKind=value;if(value!=='large')now.deviceMode='personal';saveSettings(now);resetRaidSelection();applyDeviceMode();renderSettings()};wrap.append(check,document.createTextNode(label));kinds.append(wrap)}kind.append(kinds);body.append(kind);const mode=$r('div','raidModeChoice');for(const [value,label] of [['personal','개인 기기 · 1인'],['shared','공용 태블릿 · 2인']]){const wrap=$r('label'),check=$r('input');check.type='radio';check.name='raidDeviceMode';check.checked=deviceMode()===value;check.disabled=value==='shared'&&deviceKind()!=='large';check.onchange=()=>{if(value==='shared'&&deviceKind()!=='large')return;const now=settings();now.deviceMode=value;saveSettings(now);resetRaidSelection();applyDeviceMode();renderSettings()};wrap.append(check,document.createTextNode(label));mode.append(wrap)}body.append(mode);if(deviceKind()!=='large')body.append($r('small','raidSetupHint','2인 레이드는 대형 공용 태블릿에서만 이용할 수 있어요.'));const configured=(deviceMode()==='shared'||parentMode())?ROLES.every(r=>cfg.accounts?.[r]):activeRole()&&cfg.accounts?.[activeRole()];if(!configured)body.append($r('p','raidSetupHint','원래 기기에서 처음 등록하고, 다른 기기에서는 같은 아이디로 로그인하세요.'));if(deviceMode()==='personal'){const choose=$r('div','raidModeChoice');for(const r of [...ROLES,'parent']){const b=button(r==='parent'?'엄빠':NAMES[r],()=>{const now=settings();now.active=r;saveSettings(now);resetRaidSelection();applyDeviceMode();renderSettings();if(r==='parent')ROLES.forEach(scheduleSync)});b.dataset.parentUser=r;b.classList.toggle('selected',r==='parent'?parentMode():activeRole()===r);b.setAttribute('aria-pressed',String(r==='parent'?parentMode():activeRole()===r));choose.append(b)}body.append($r('label','','사용자'),choose)}
  body.append($r('small','raidSetupHint','무료 한도 절약: 새 기록은 자동 전송하고, 전체 자동 조회는 기록량에 따라 15분 이상 간격으로 진행해요. 원격 변경은 진행 중인 문제를 건드리지 않고 다음 문제부터 반영돼요.'));
+ const aiTopBar=$r('div','raidAiTopBar');
+ const aiBtn=button('🤖 AI 학습 분석',()=>triggerDailyAiAnalysis({manual:true}),'raidAiBtn');
+ aiBtn.dataset.openAiAnalysis='1';aiTopBar.append(aiBtn,$r('small','raidSetupHint','하루 1회 익명 집계 분석 · 승인 전 자동 변경 없음'));
+ body.append(aiTopBar);
  if(parentMode()){const bar=$r('div','raidParentManagement');bar.append($r('strong','','두 아이 관리'),$r('small','','각 아이의 기존 계정으로 로그인하면 같은 기기에서 두 아이의 학습 통계와 포획 현황을 확인할 수 있어요.'));const refresh=button('두 아이 지금 동기화',async()=>{refresh.disabled=true;try{await Promise.all(ROLES.filter(r=>settings().codes[r]).map(sync))}finally{refresh.disabled=false;refreshSync()}},'raidPrimary');refresh.disabled=!ROLES.some(r=>cfg.codes[r]);refresh.dataset.parentSync='';bar.append(refresh);body.append(bar)}
  const formatPreview=(box,q)=>{
   box.replaceChildren();
@@ -2026,9 +2545,10 @@ function renderSettings(){if(!root||!parentUnlocked)return;const body=shell('기
  };
  for(const role of ROLES){if(deviceMode()==='personal'&&activeRole()&&activeRole()!==role)continue;const card=$r('div','raidSetting');const p=profile(role),curCfg=roleConfig(role),defCfg=DEFAULT_CHILD_CONFIG[role]||DEFAULT_CHILD_CONFIG.dohu,birth=CHILD_BIRTH[role],fullAge=childFullAge(role),recStage=recommendedAgeStage(role);
  const ownedSummary=$r('p','','보유 '+p.roster.length+'종 '+p.roster.reduce((n,m)=>n+m.count,0)+'마리');ownedSummary.dataset.parentOwned=role;
- card.append($r('h2','',NAMES[role]+' ('+birth.year+'년 '+birth.month+'월생 · 만 '+fullAge+'세)'),ownedSummary);
+ const lastPlayHeading=$r('h2','raidLastPlay',NAMES[role]+' · '+formatKstDateTime(lastPlayTimestamp(role)));lastPlayHeading.dataset.parentLastPlay=role;
+ card.append(lastPlayHeading,ownedSummary);
  const stageBadges=$r('div','raidStageBadgeRow');
- stageBadges.append($r('span','raidStageBadge','권장 기본 '+recStage),$r('span','raidStageBadge raidStageBadgeActive','현재 적용 '+curCfg.stage+(curCfg.hasExplicitStage?' (부모 지정)':' (연령 기본)')));
+ stageBadges.append($r('span','raidStageBadge',birth.year+'년 '+birth.month+'월생 · 만 '+fullAge+'세'),$r('span','raidStageBadge','권장 기본 '+recStage),$r('span','raidStageBadge raidStageBadgeActive','현재 적용 '+curCfg.stage+(curCfg.hasExplicitStage?' (부모 지정)':' (연령 기본)')));
  card.append(stageBadges);
  const status=$r('small','',syncState[role]);status.dataset.raidSync=role;card.append(status);
  accountPanel(role,card);
@@ -2041,7 +2561,7 @@ function renderSettings(){if(!root||!parentUnlocked)return;const body=shell('기
  const advanced=$r('details','raidAdvanced'),summary=$r('summary','','이전 연결 코드');advanced.append(summary);const field=$r('input');field.type='password';field.autocomplete='off';field.placeholder='기존 연결 코드';field.value=cfg.codes[role]||'';advanced.append(field,button('표시/숨기기',()=>{field.type=field.type==='password'?'text':'password'}),button('기존 코드로 복구',async()=>{try{linkCode(role,field.value);await sync(role);if(root)renderSettings()}catch(e){alert(e.message)}}));recovery.append(advanced);card.append(recovery);
 
  const subject=$r('select'),stageSel=$r('select');
- for(const [v,t] of [['mixed','전 영역 섞기 (5영역)'],...Object.entries(SUBJECT_NAMES)]){const op=$r('option','',t);op.value=v;subject.append(op)}
+ for(const [v,t] of [['mixed','전 영역 섞기 (8영역)'],...Object.entries(SUBJECT_NAMES)]){const op=$r('option','',t);op.value=v;subject.append(op)}
  for(const s of CURRICULUM_STAGES){const op=$r('option','',s.label+(s.id===recStage?' (나이 권장)':''));op.value=s.id;stageSel.append(op)}
  subject.dataset.configSubject=role;stageSel.dataset.configStage=role;subject.value=curCfg.subject;stageSel.value=curCfg.stage;
  const handSel=$r('select'),traceSel=$r('select'),cSel=$r('select'),aSel=$r('select');
@@ -2085,9 +2605,9 @@ function renderSettings(){if(!root||!parentUnlocked)return;const body=shell('기
  ratioGrid.append(hWrap,trWrap,cwWrap,awWrap);
  card.append($r('label','','학습 영역'),subject,$r('label','','전체 난이도 (18단계 · 만 나이 기반)'),stageSel,bulkRow,ratioGrid,shareDifficulty,resetAll,$r('small','raidStudyHint','변경 시 새 설정만 하나의 이벤트로 저장돼요. 생일이 지나 권장값이 바뀌어도 부모가 지정한 난이도는 자동으로 바뀌지 않아요.'));
 
- // 5-domain collapsible accordions with per-type override, weight, ratios, live preview, recent stats, and approval-only rec
- const typePanel=$r('details','raidAdvanced raidQuestionSettings');typePanel.append($r('summary','','문제 유형별 세부 설정 (5개 영역 · '+STUDY_TYPE_KEYS.size+'유형)'));
- typePanel.append($r('small','','누리과정·2022 개정 초등 참고(영어는 자체 파닉스 단계). 개별 난이도·비중·입력 비율을 유형마다 다르게 설정할 수 있어요.'));
+ // 8-domain collapsible accordions with per-type override, weight, input mode, ratios, live preview, recent stats, and approval-only rec
+ const typePanel=$r('details','raidAdvanced raidQuestionSettings');typePanel.append($r('summary','','문제 유형별 세부 설정 (8개 영역 · '+STUDY_TYPE_KEYS.size+'유형)'));
+ typePanel.append($r('small','','누리과정 공식 5개 영역과 구분되는 앱 자체 8개 영역 · 18단계(공식 교육과정 단계 아님). 영어는 유아 파닉스 자체 단계예요.'));
  const readyRecs={};
  for(const k of STUDY_TYPE_KEYS){const eff=effectiveTypeConfig(role,k,curCfg),rec=recommendTypeStage(role,k,eff.stage,p.study);if(rec.ready&&rec.targetStage!==eff.stage)readyRecs[k]=rec}
  if(Object.keys(readyRecs).length){
@@ -2128,6 +2648,13 @@ function renderSettings(){if(!root||!parentUnlocked)return;const body=shell('기
    const stW=$r('label','raidMiniField');stW.append($r('span','','난이도'),stSel);
    const wtW=$r('label','raidMiniField');wtW.append($r('span','','출제 비중'),wtSel);
    ctrls.append(stW,wtW);
+   if(spec.inputModes.includes('hand')||spec.inputModes.includes('trace')){
+    const imSel=$r('select');imSel.dataset.typeInputMode=role;imSel.dataset.questionType=k;
+    for(const [iv,il] of [['','전체 설정 따르기'],['choice','선택·키패드만'],['guided','단계별 쓰기·따라쓰기'],['hand','협동 손글씨 우선']]){const op=$r('option','',il);op.value=iv;imSel.append(op)}
+    imSel.value=eff.inputMode||'';
+    imSel.onchange=()=>update({typeOverrides:{[k]:{inputMode:imSel.value||null}}});
+    const imw=$r('label','raidMiniField');imw.append($r('span','','입력 방식'),imSel);ctrls.append(imw);
+   }
    if(spec.inputModes.includes('hand')){
     const hSel=$r('select');hSel.dataset.typeHand=role;hSel.dataset.questionType=k;
     const hDef=$r('option','','전체('+curCfg.handRatio+'%)');hDef.value='';hSel.append(hDef);
@@ -2191,7 +2718,10 @@ function renderSettings(){if(!root||!parentUnlocked)return;const body=shell('기
   box.append(fGrid,rst);balGrid.append(box);
  }
  balSection.append(balGrid);
- body.append(layout,balSection,button('↩ 돌아가기',()=>{const back=settingsBack;settingsBack=null;parentUnlocked=false;if(parentMode())close();else (back||renderLobby)()}));root.append(body)}
+ body.append(layout,balSection,button('↩ 돌아가기',()=>{const back=settingsBack;settingsBack=null;parentUnlocked=false;if(parentMode())close();else (back||renderLobby)()}));root.append(body);
+ // Trigger once-per-KST-day anonymized Gemini AI analysis asynchronously without blocking settings or adding Cloudflare sync requests.
+ triggerDailyAiAnalysis({manual:false});
+}
 function downloadFile(name,mime,text){const blob=new Blob([text],{type:mime}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function renderStudyStats(role='dohu',view='all'){
  if(!root||!parentUnlocked)return;
@@ -2608,23 +3138,23 @@ function guidePoints(ch){
 }
 function evaluateTrace(strokes,guideChar){
  const len=strokesLength(strokes);
- if(!Array.isArray(strokes)||!strokes.length||len<40)return {ok:false,reason:'tap',nearRatio:0,coverage:0};
+ if(!Array.isArray(strokes)||!strokes.length||len<36)return {ok:false,reason:'tap',nearRatio:0,coverage:0};
  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
  for(const s of strokes)for(const [x,y] of s){if(x<minX)minX=x;if(x>maxX)maxX=x;if(y<minY)minY=y;if(y>maxY)maxY=y}
- if(!isFinite(minX)||Math.max(maxX-minX,maxY-minY)<26)return {ok:false,reason:'small',nearRatio:0,coverage:0};
+ if(!isFinite(minX)||Math.max(maxX-minX,maxY-minY)<24)return {ok:false,reason:'small',nearRatio:0,coverage:0};
  const uPts=samplePolyline(strokes,1,5),gPts=guidePoints(guideChar);
  if(!uPts.length||!gPts.length)return {ok:false,reason:'empty',nearRatio:0,coverage:0};
  const minDist=(pt,arr)=>{let m=Infinity;for(const q of arr){const d=Math.hypot(pt[0]-q[0],pt[1]-q[1]);if(d<m)m=d}return m};
- const nearCount=uPts.filter(pt=>minDist(pt,gPts)<=34).length,nearRatio=nearCount/uPts.length;
- const covCount=gPts.filter(pt=>minDist(pt,uPts)<=36).length,coverage=covCount/gPts.length;
- return {ok:nearRatio>=0.50&&coverage>=0.35,nearRatio,coverage,reason:nearRatio<0.50?'off':'short'};
+ const nearCount=uPts.filter(pt=>minDist(pt,gPts)<=38).length,nearRatio=nearCount/uPts.length;
+ const covCount=gPts.filter(pt=>minDist(pt,uPts)<=38).length,coverage=covCount/gPts.length;
+ return {ok:nearRatio>=0.45&&coverage>=0.32,nearRatio,coverage,reason:nearRatio<0.45?'off':'short'};
 }
 function handwritingExpected(q,p=null){if(p?.tracePhase&&Array.isArray(p.traceChars)&&p.traceChars.length)return p.traceChars;if(q.typeKey==='math:clock'&&q.clockHour)return [...String(q.clockHour)];if(q.fullWord)return [...String(q.answer)];return q.sizes?[...q.word]:q.task?[q.task.expected]:[...q.answer]}
 function inkCandidates(q){if(q.sizes)return [...new Set([...KOREAN_WORDS.join(''),...HANGUL_PICTURES.map(x=>x[1]).join(''),...(q.word?[...q.word]:[])])];if(q.task){const missing=q.task.parts?.find(pt=>pt.missing),base=missing?.area==='vowel'?CATCH_JAMO_VOWEL:missing?.area==='tail'?CATCH_JAMO_FINAL.filter(Boolean):CATCH_JAMO_INITIAL;return [...new Set([...base,q.task.expected].filter(Boolean))]}if(q.jamoPool==='initial')return [...CATCH_JAMO_INITIAL];if(q.subject==='math'||q.typeKey==='math:clock')return [...'0123456789'];return [...'abcdefghijklmnopqrstuvwxyz']}
 function inkMask(canvas){const c=canvas.getContext('2d'),w=canvas.width,h=canvas.height,a=c.getImageData(0,0,w,h).data;let l=w,r=-1,t=h,b=-1;for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(a[(y*w+x)*4+3]>85){l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y)}if(r<l||b<t)return null;const iw=r-l+1,ih=b-t+1,scale=26/Math.max(iw,ih),nw=Math.max(1,iw*scale),nh=Math.max(1,ih*scale),out=document.createElement('canvas');out.width=out.height=INK_SIDE;const oc=out.getContext('2d');oc.drawImage(canvas,l,t,iw,ih,(INK_SIDE-nw)/2,(INK_SIDE-nh)/2,nw,nh);return inkFeatureFromCanvas(out,iw,ih)}
 function inkField(mask){if(mask.field)return mask.field;const d=new Float32Array(INK_SIDE*INK_SIDE).fill(100);for(const [x,y] of mask.pts)d[y*INK_SIDE+x]=0;for(let y=0;y<INK_SIDE;y++)for(let x=0;x<INK_SIDE;x++){const i=y*INK_SIDE+x;if(x)d[i]=Math.min(d[i],d[i-1]+1);if(y){d[i]=Math.min(d[i],d[i-INK_SIDE]+1);if(x)d[i]=Math.min(d[i],d[i-INK_SIDE-1]+1.414);if(x+1<INK_SIDE)d[i]=Math.min(d[i],d[i-INK_SIDE+1]+1.414)}}for(let y=INK_SIDE-1;y>=0;y--)for(let x=INK_SIDE-1;x>=0;x--){const i=y*INK_SIDE+x;if(x+1<INK_SIDE)d[i]=Math.min(d[i],d[i+1]+1);if(y+1<INK_SIDE){d[i]=Math.min(d[i],d[i+INK_SIDE]+1);if(x)d[i]=Math.min(d[i],d[i+INK_SIDE-1]+1.414);if(x+1<INK_SIDE)d[i]=Math.min(d[i],d[i+INK_SIDE+1]+1.414)}}return mask.field=d}
 function inkDistance(a,b){const average=(x,y)=>{const field=inkField(y);return x.pts.reduce((s,[px,py])=>s+Math.min(10,field[py*INK_SIDE+px]),0)/x.pts.length};let d=(average(a,b)+average(b,a))/2;const aspectDiff=Math.abs((a.aspect||0)-(b.aspect||0));if(a.hog&&b.hog){let dot=0;for(let i=0;i<a.hog.length;i++)dot+=a.hog[i]*b.hog[i];d+=Math.max(0,1-dot)*2.6+Math.min(2.2,Math.max(0,aspectDiff-.16))*.55;if(typeof a.holes==='number'&&typeof b.holes==='number'&&a.holes!==b.holes)d+=Math.min(2,Math.abs(a.holes-b.holes))*.24;return d}return d+Math.min(3,aspectDiff)*.65}
-function inkTemplates(ch,allowUpper=true){const key=ch+(allowUpper?'':':lo');if(inkTemplateCache.has(key))return inkTemplateCache.get(key);const arr=[];for(const spec of (HAND_STROKES[ch]||UPPER_HAND_STROKES[ch]||[])){const f=strokesToFeature(parseStrokeSpec(spec),0);if(f)arr.push(f)}const letters=/^[a-z]$/.test(ch)&&allowUpper?[ch,ch.toUpperCase()]:[ch];const weights=/[가-힣]/.test(ch)?[400,700]:[500];for(const letter of letters)for(const font of ['sans-serif','serif','monospace'])for(const weight of weights){const c=document.createElement('canvas');c.width=c.height=96;const ctx=c.getContext('2d');if(!ctx||!ctx.fillText)continue;ctx.font=weight+' 70px '+font;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(letter,48,48);const a=inkMask(c);if(a)arr.push(a)}inkTemplateCache.set(key,arr);return arr}
+function inkTemplates(ch,allowUpper=true){const key=ch+(allowUpper?'':':lo');if(inkTemplateCache.has(key))return inkTemplateCache.get(key);const arr=[];const strokeSpecs=[...(HAND_STROKES[ch]||[]),...(allowUpper&&/^[a-z]$/.test(ch)?(UPPER_HAND_STROKES[ch.toUpperCase()]||[]):[]),...(UPPER_HAND_STROKES[ch]||[])];for(const spec of strokeSpecs){const f=strokesToFeature(parseStrokeSpec(spec),0);if(f)arr.push(f)}const letters=/^[a-z]$/.test(ch)&&allowUpper?[ch,ch.toUpperCase()]:[ch];const weights=/[가-힣]/.test(ch)?[400,700]:[500];for(const letter of letters)for(const font of ['sans-serif','serif','monospace'])for(const weight of weights){const c=document.createElement('canvas');c.width=c.height=96;const ctx=c.getContext('2d');if(!ctx||!ctx.fillText)continue;ctx.font=weight+' 70px '+font;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(letter,48,48);const a=inkMask(c);if(a)arr.push(a)}inkTemplateCache.set(key,arr);return arr}
 function drawInk(canvas,strokes,guideChar=null){const ctx=canvas.getContext('2d');ctx.clearRect(0,0,canvas.width,canvas.height);if(guideChar){ctx.save?.();ctx.fillStyle='rgba(120,145,160,0.42)';ctx.font='bold 116px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText?.(String(guideChar),canvas.width/2,canvas.height/2+4);ctx.restore?.()}ctx.lineCap=ctx.lineJoin='round';ctx.lineWidth=7;ctx.strokeStyle=ctx.fillStyle='#183c40';for(const stroke of strokes){if(!stroke.length)continue;ctx.beginPath();ctx.arc(stroke[0][0],stroke[0][1],3.5,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.moveTo(...stroke[0]);for(const point of stroke.slice(1))ctx.lineTo(...point);ctx.stroke()}}
 function recognizeInkDetail(strokes,candidates,opts={}){if(!strokes?.length||strokesLength(strokes)<8)return {char:'?',score:Infinity,secondChar:'?',secondScore:Infinity,margin:0,confident:false};const allowUpper=opts.allowUpper!==false;const angles=[[0,0],[-.17,.06],[.17,.06]],inputs=[];for(const [rad,pen] of angles){const f=strokesToFeature(strokes,rad);if(f)inputs.push([f,pen])}if(!inputs.length)return {char:'?',score:Infinity,secondChar:'?',secondScore:Infinity,margin:0,confident:false};let best='?',score=Infinity,secondChar='?',secondScore=Infinity;for(const ch of candidates){let chBest=Infinity;for(const tmpl of inkTemplates(ch,allowUpper))for(const [inp,pen] of inputs){const d=inkDistance(inp,tmpl)+pen;if(d<chBest)chBest=d}if(chBest<score){secondScore=score;secondChar=best;score=chBest;best=ch}else if(chBest<secondScore){secondScore=chBest;secondChar=ch}}const margin=isFinite(secondScore)?secondScore-score:Infinity,char=score<=INK_MAX_SCORE?best:'?';return {char,score,secondChar,secondScore,margin,confident:char!=='?'&&score<=2.5&&margin>=.2}}
 function recognizeInk(strokes,candidates,opts={}){return recognizeInkDetail(strokes,candidates,opts).char}
@@ -2660,17 +3190,22 @@ function playerPanel(role){
  }
  const energy=$r('div','raidEnergy');energy.append($r('small','raidChargeText','⚡ '+p.energy+'%'));const meter=$r('div','raidMeter'),fill=$r('div','raidChargeFill');fill.style.width=p.energy+'%';meter.append(fill);energy.append(meter);const life=$r('div','raidEnergy raidLife'),lifeText=$r('small','raidPlayerHPText','♥ '+p.hp+'/'+p.maxHp),hpBar=$r('div','raidMeter'),hpFill=$r('div','raidPlayerHPFill');hpFill.style.width=(100*p.hp/p.maxHp)+'%';hpBar.append(hpFill);life.append(lifeText,hpBar);work.append(life,energy);
  card.classList.toggle('raidLowHP',p.hp/p.maxHp<=.25);if(wait){card.classList.add('raidPlayerWaiting');card.dataset.waiting=wait.kind}
- const q=p.q,inTrace=!!p.tracePhase,useHand=!inTrace&&!!q.hand&&battleRoles().length>1&&battle?.mode!=='solo';
+ const q=p.q,directTrace=!!q.directTrace&&!!traceTarget(q),inTrace=!!p.tracePhase||directTrace,traceChars=p.tracePhase?(p.traceChars||traceTarget(q)):(directTrace?traceTarget(q):null),useHand=!inTrace&&!!q.hand&&battleRoles().length>1&&battle?.mode!=='solo';
  card.classList.add(inTrace?'raidModeTrace':useHand?'raidModeWrite':'raidModeSelect');
  const questionBox=$r('div','raidQuestion'),questionTop=$r('div','raidQuestionTop');
- const modeBadge=$r('span','raidModeBadge',inTrace?'✏️ 따라 써요':useHand?'✍️ 써 봐요':q.choiceOnly?'👆 골라요':'⌨ 입력해요');
+ const badgeText=inTrace?'✏️ 따라 써요':useHand?(q.copyModel?'📋 보고 써요':q.writeHint?'💡 힌트 쓰기':'✍️ 써 봐요'):q.choiceOnly?'👆 골라요':'⌨ 입력해요';
+ const modeBadge=$r('span','raidModeBadge',badgeText);
  questionTop.append($r('strong','',q.title),modeBadge);
  if(q.secretBoost)questionTop.append($r('span','raidSecretBoostBadge','🗝️ 도전 +'+q.secretBoost+'단계'));
  const spoken=q.memory&&p.memoryRevealed?{text:'방금 본 그림 순서를 골라요.',lang:'ko-KR'}:raidQuestionSpeech(q,useHand,inTrace);
  if(spoken.text){const listen=tap('🔊 듣기',()=>{if(battle?.phase==='battle'&&battle.players[role]?.q===q)say(spoken.text,spoken.lang,role,q)},'raidListen');listen.setAttribute('aria-label','문제 듣기');questionTop.append(listen)}
  questionBox.append(questionTop);
  if(inTrace)questionBox.append($r('small','raidExampleHint','연한 회색 글자 위를 선으로 따라 써 보세요!'));
+ else if(useHand&&q.copyModel)questionBox.append($r('small','raidExampleHint','위에 있는 예시 글자를 보고 따라 써 봐요!'));
+ else if(useHand&&q.writeHint)questionBox.append($r('small','raidExampleHint',q.writeHint));
  else if(q.example)questionBox.append($r('small','raidExampleHint',q.example));
+ if(useHand&&q.copyModel){const cm=$r('div','raidCopyModelBadge');cm.dataset.copyModel=q.copyModel;cm.append($r('small','','예시 보고 쓰기'),$r('strong','',q.copyModel));questionBox.append(cm)}
+ else if(useHand&&q.writeHint){const wh=$r('div','raidWriteHintBadge',q.writeHint);wh.dataset.writeHint='1';questionBox.append(wh)}
  if(q.typeKey==='math:clock'&&q.clockHour){const cw=$r('div','raidClockWrap');cw.innerHTML=buildClockSvg(q.clockHour,q.clockMinute||0);questionBox.append(cw)}
  if(q.svgVisual){const sw=$r('div','raidSvgCue');sw.innerHTML=q.svgVisual;questionBox.append(sw)}
  if(q.emoji)questionBox.append($r('div','raidEmojiCue',q.emoji));
@@ -2678,7 +3213,7 @@ function playerPanel(role){
  if(q.memory&&!p.memoryRevealed&&!inTrace){questionBox.append(renderVisualCue(q.visual),tap('기억했어요!',()=>{if(!p.locked){p.memoryRevealed=true;refreshPlayer(role)}},'raidPrimary'));work.append(questionBox);const footer=$r('div','raidPlayerFooter');footer.append(tap('↪ 넘기기',()=>skipRaidQuestion(role),'raidSkip'));card.append(footer);return card}
  const inlineInk=(useHand&&role==='minhu'&&!!q.task)||(inTrace&&!!q.task);
  if(inTrace&&q.task){
-  const v=drawJamoWord(q,p,handwritingPad(role,p,p.traceChars));questionBox.append(v.wrap);updateInput=()=>{};
+  const v=drawJamoWord(q,p,handwritingPad(role,p,traceChars));questionBox.append(v.wrap);updateInput=()=>{};
  }else if(q.task){
   const v=drawJamoWord(q,p,inlineInk?handwritingPad(role,p):null);questionBox.append(v.wrap);updateInput=v.update;
  }else if(q.sizes&&!useHand&&!inTrace){
@@ -2700,7 +3235,7 @@ function playerPanel(role){
  work.append(questionBox);
  if(useHand||inTrace){
   if(useHand)questionTop.firstChild.textContent+=' · 손글씨';
-  if(!inlineInk){const ink=handwritingPad(role,p,inTrace?p.traceChars:null);work.append(ink)}
+  if(!inlineInk){const ink=handwritingPad(role,p,inTrace?traceChars:null);work.append(ink)}
   const footer=$r('div','raidPlayerFooter'),actions=$r('div','raidActions raidHandActions');
   const undoBtn=tap('↩ 획취소',()=>undoInkStroke(role)),eraseBtn=tap('⌫ 지우기',()=>{if(!p.locked){clearInkState(p);p.input='';p.feedback='';refreshPlayer(role)}}),skipBtn=tap('↪ 넘기기',()=>skipRaidQuestion(role),'raidSkip'),attackBtn=tap(p.checking?'⏳ 확인 중…':'⚔ 공격',()=>submit(role),'raidPrimary');
   if(p.checking){undoBtn.disabled=eraseBtn.disabled=skipBtn.disabled=attackBtn.disabled=true}
@@ -2720,7 +3255,7 @@ function inkAnswerToInput(q,result){return q.sizes?(q.keyboard==='ko'?expandKeys
 function answersEqual(q,input){return q.caseSensitive?input===q.answer:String(input).toLowerCase()===String(q.answer).toLowerCase()}
 function finalizeSubmit(role,useHand){if(!battle||battle.phase!=='battle')return;const roles=battleRoles(),p=battle.players[role];if(!p||!roles.includes(role)||p.locked)return;if(!p.tracePassed&&!p.input){p.feedback='먼저 입력해요.';refreshPlayer(role);return}if(!p.tracePassed&&!answersEqual(p.q,p.input)){p.streak=0;p.energy=0;p.wrong=(p.wrong||0)+1;if(useHand){const rText=String(p.inkRead||'');if(!rText||rText.includes('?'))p.recogFail=(p.recogFail||0)+1;else p.recogUncertain=(p.recogUncertain||0)+1}if(p.wrong>=3){skipRaidQuestion(role,true);return}if(useHand){const expected=handwritingExpected(p.q,p),readChars=[...(p.inkRead||'')];if(expected.length>1&&Array.isArray(p.ink)&&p.ink.length===expected.length){if(!p.inkReview||p.inkReview.length!==expected.length)p.inkReview=expected.map(()=>null);if(!p.inkOk||p.inkOk.length!==expected.length)p.inkOk=expected.map(()=>null);const retry=[];for(let i=0;i<expected.length;i++){const ok=(readChars[i]||'').toLowerCase()===expected[i].toLowerCase();if(ok){p.inkReview[i]='ok';p.inkOk[i]=expected[i]}else{p.inkReview[i]='wrong';p.inkOk[i]=null;p.ink[i]=[];retry.push(i+1)}}p.inkHistory=(p.inkHistory||[]).filter(idx=>!retry.includes(idx+1));p.feedback='인식: '+(p.inkRead||'?')+' · '+(retry.length?retry.join(', ')+'번째 칸만 다시 써요':'다시 해 볼까요?')+' ('+p.wrong+'/3)'}else{clearInkState(p);p.ink=expected.map(()=>[]);p.inkReview=expected.map(()=>'wrong');p.feedback=(p.inkRead==='?'?'조금 더 또렷하게 써 볼까요? ':'인식: '+p.inkRead+' · 다시 해 볼까요? ')+'('+p.wrong+'/3)'}}else{p.feedback='다시 해 볼까요? ('+p.wrong+'/3)'}p.input='';p.keyGroup=0;p.shift=false;refreshPlayer(role);return}
  if(!p.tracePassed&&p.q.link&&!p.q.linkStage){const link=p.q.link;stopRaidSpeech(role,p.q);p.q={...p.q,linkStage:2,title:'첫 알파벳은?',visual:link.emoji+' '+link.word.toUpperCase(),answer:link.word[0].toUpperCase(),keys:smallKeys(link.word[0].toUpperCase(),EKEY.map(x=>x.toUpperCase()),4),prompt:'방금 고른 영어 단어의 첫 알파벳을 골라요.',caseSensitive:true,choiceOnly:true};p.input='';p.feedback='1단계 정답! 첫 글자까지 맞히면 추가 공격!';refreshPlayer(role);sound('special');return}
- if(!p.tracePassed&&p.q.trace&&!p.tracePhase&&traceTarget(p.q)){
+ if(!p.tracePassed&&p.q.trace&&!p.q.directTrace&&!p.tracePhase&&traceTarget(p.q)){
   stopRaidSpeech(role,p.q);
   p.tracePhase=true;p.traceChars=traceTarget(p.q);p.traceUsed=true;clearInkState(p);p.input='';
   p.feedback='잘 골랐어요! 회색 글자를 따라 써 보세요!';
@@ -2767,8 +3302,10 @@ function finalizeSubmit(role,useHand){if(!battle||battle.phase!=='battle')return
  flyAttack(playerImage(role),bossImage(),answerText,move.name,move.type,charged||otherRecent,impact,monVisualTier(m.monLevel||1)>=10);
 }
 function submit(role){if(!battle||battle.phase!=='battle')return;const roles=battleRoles(),p=battle.players[role];if(!p||!roles.includes(role)||p.locked)return;const wait=raidWaitState(role);if(wait){p.feedback=wait.feedback;refreshPlayer(role);return}
- if(p.tracePhase){
-  const chars=p.traceChars||traceTarget(p.q)||[];
+ const directTrace=!!p.q.directTrace&&!!traceTarget(p.q);
+ if(p.tracePhase||directTrace){
+  const chars=(p.tracePhase&&p.traceChars)||traceTarget(p.q)||[];
+  p.traceChars=chars;p.traceUsed=true;
   if(!Array.isArray(p.ink)||p.ink.length!==chars.length){p.feedback='회색 글자 위를 따라 써 보세요!';refreshPlayer(role);return}
   const failed=[];if(!p.inkReview||p.inkReview.length!==chars.length)p.inkReview=chars.map(()=>null);if(!p.inkOk||p.inkOk.length!==chars.length)p.inkOk=chars.map(()=>null);
   for(let i=0;i<chars.length;i++){

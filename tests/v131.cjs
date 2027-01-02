@@ -170,8 +170,8 @@ if(require.main===module)(async()=>{
  {
   const C=makeClient(),a=C.api;
   const keys=Object.keys(a.QUESTION_CATALOG);
-  assert.equal(keys.length,53,'53 curriculum question types across 5 domains');
-  assert.deepEqual(Object.keys(a.SUBJECT_NAMES),['math','hangul','english','logic','life']);
+  assert.equal(keys.length,65,'65 curriculum question types across 8 domains');
+  assert.deepEqual(Object.keys(a.SUBJECT_NAMES),['math','hangul','english','logic','nature','safety','social','art']);
   for(const typeKey of keys){
    const meta=a.QUESTION_CATALOG[typeKey];
    const minIdx=a.stageIndex(meta.minStage),maxIdx=a.stageIndex(meta.maxStage);
@@ -263,11 +263,11 @@ if(require.main===module)(async()=>{
   a.setRoleConfig('dohu',{stage:'7-2',questionTypes:['life:season']});
   assert.equal(a.getBattle().players.dohu.q,activeQ,'remote config does not mutate active question');
   const nextQ=a.freshQuestion('dohu',null,'cooperative');
-  assert.equal(nextQ.typeKey,'life:season');assert.equal(nextQ.stage,'7-2');
-  // Settings UI renders 5 domain accordions, preview boxes, and raid balance editors
+  assert.equal(nextQ.typeKey,'nature:season');assert.equal(nextQ.stage,'7-2');
+  // Settings UI renders 8 domain accordions, preview boxes, and raid balance editors
   const root=new FakeEl('div');C.bodyEl.append(root);a.setRoot(root);a.setParentUnlocked(true);
   a.renderSettings();
-  assert(root.querySelectorAll('.raidSubjectAccordion').length>=5,'5 subject accordions rendered');
+  assert(root.querySelectorAll('.raidSubjectAccordion').length>=8,'8 subject accordions rendered');
   assert(root.querySelectorAll('.raidPreviewBox').length>0,'live preview boxes rendered');
   assert(root.querySelector('.raidBalanceSection'),'raid balance section rendered');
  }
@@ -324,7 +324,7 @@ if(require.main===module)(async()=>{
   // Export contains V131 fields
   const exp=a.studyExportData('dohu');
   assert.equal(exp.appVersion,a.APP_VERSION);
-  assert(exp.syncedSummary.subjects.life.n===20,'life subject exported');
+  assert(exp.syncedSummary.subjects.nature.n===20,'legacy life:season normalized into nature subject');
   assert(a.studyCsv('dohu').includes('5-1'),'CSV includes stage');
  }
 

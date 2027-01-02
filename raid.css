@@ -758,3 +758,55 @@ html[data-raid-device="shared"] #quizPanel [hidden]{display:none!important}
  .raidBattleScreen .raidBattle{min-height:240px}
  .familyRaid.raidBattleScreen .raidPlayerFooter button{min-height:33px}
 }
+
+/* V134: KST last-play label, Minhu 6-stage writing badges, and Gemini daily AI analysis modal */
+.familyRaid .raidLastPlay{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.raidCopyModelBadge{display:flex;align-items:center;justify-content:center;gap:10px;padding:6px 12px;margin:2px auto;border-radius:12px;background:#fef3c7;color:#78350f;border:2px solid #f59e0b;box-shadow:0 2px 6px rgba(0,0,0,.12)}
+.raidCopyModelBadge small{font-size:clamp(10px,1.5dvh,13px);font-weight:800;color:#92400e}
+.raidCopyModelBadge strong{font-size:clamp(22px,4.2dvh,38px);line-height:1;letter-spacing:2px;color:#0f172a}
+.raidWriteHintBadge{padding:4px 10px;margin:2px auto;border-radius:10px;background:#e0f2fe;color:#0c4a6e;border:1.5px solid #38bdf8;font-size:clamp(11px,1.6dvh,14px);font-weight:800;text-align:center}
+.raidAiTopBar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}
+.familyRaid .raidAiBtn{background:linear-gradient(135deg,#0f766e,#1d4ed8);color:#fff;border:2px solid #93c5fd;border-radius:12px;padding:8px 14px;font-weight:900;font-size:clamp(13px,2dvh,16px);min-height:40px;cursor:pointer}
+.raidAiModalBackdrop{position:fixed;inset:0;z-index:1200;background:rgba(15,23,42,.72);display:flex;align-items:center;justify-content:center;padding:clamp(8px,2vw,20px);box-sizing:border-box}
+.raidAiModal{width:min(680px,100%);max-height:min(90dvh,760px);display:flex;flex-direction:column;background:#0f2027;color:#f1f5f9;border:2px solid #67e8f9;border-radius:18px;box-shadow:0 20px 50px rgba(0,0,0,.45);overflow:hidden}
+.raidAiModalHead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;background:#13313b;border-bottom:1px solid #335c67;flex:none}
+.raidAiModalHead h2{margin:0;font-size:clamp(16px,2.5dvh,22px)}
+.raidAiModalHead .raidAiClose{min-width:36px;min-height:36px;padding:2px 8px}
+.raidAiModalBody{flex:1 1 auto;min-height:0;overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:12px;overscroll-behavior:contain}
+.raidAiStatusMsg{margin:8px 0;font-size:14px;line-height:1.5;color:#e2e8f0}
+.raidAiSection{background:rgba(255,255,255,.05);border:1px solid #355c6e;border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.raidAiSection h3{margin:0;font-size:clamp(15px,2.2dvh,19px);color:#a5f3fc}
+.raidAiMeta{color:#cbd5e1;font-size:12px}
+.raidAiSummary{margin:0;font-size:13px;line-height:1.45;color:#f8fafc}
+.raidAiRatioNote{padding:6px 10px;border-radius:10px;background:rgba(56,189,248,.16);border:1px solid #38bdf8;font-size:12px;font-weight:700;color:#e0f2fe}
+.raidAiCard{display:flex;flex-direction:column;gap:3px;padding:8px 10px;border-radius:12px;border-left:5px solid #94a3b8;background:#1e293b}
+.raidAiCard_up{border-left-color:#22c55e;background:#112e22}
+.raidAiCard_down{border-left-color:#f97316;background:#322011}
+.raidAiCard_keep,.raidAiCard_hold{border-left-color:#94a3b8;background:#1e293b}
+.raidAiCardTitle{font-size:14px;color:#fff}
+.raidAiActionBadge{font-size:13px;font-weight:900}
+.raidAiCard_up .raidAiActionBadge{color:#86efac}
+.raidAiCard_down .raidAiActionBadge{color:#fdba74}
+.raidAiCard_keep .raidAiActionBadge,.raidAiCard_hold .raidAiActionBadge{color:#cbd5e1}
+.raidAiReason{font-size:12px;color:#dbeafe;line-height:1.35}
+.raidAiEmpty{margin:0;font-size:13px;color:#cbd5e1}
+.raidAiDetailPanel{display:flex;flex-direction:column;gap:10px;padding:10px;border-radius:12px;background:rgba(15,23,42,.85);border:1px solid #475569}
+.raidAiDetailPanel[hidden]{display:none}
+.raidAiDetailRole{display:flex;flex-direction:column;gap:6px}
+.raidAiDetailRole h4{margin:0;font-size:14px;color:#fde68a}
+.raidAiDetailRatios{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.raidAiDetailRow{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(72px,.7fr) minmax(68px,.6fr);gap:6px;align-items:center}
+.raidAiDetailRow select{width:100%;min-width:0;font-size:12px;padding:4px}
+.raidAiFooter{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;padding:10px 14px;background:#13313b;border-top:1px solid #335c67;flex:none}
+.raidAiFooter button{min-height:40px;padding:6px 12px;font-size:13px;font-weight:800}
+@media(max-width:540px){
+ .raidAiDetailRow{grid-template-columns:minmax(0,1fr) 74px 68px}
+ .raidAiFooter{justify-content:stretch}
+ .raidAiFooter button{flex:1 1 auto}
+}
+@media(max-height:480px){
+ .raidAiModal{max-height:94dvh}
+ .raidCopyModelBadge{padding:3px 8px}
+ .raidCopyModelBadge strong{font-size:20px}
+}
+
