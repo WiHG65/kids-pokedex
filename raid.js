@@ -709,7 +709,26 @@ window.addEventListener('pagehide',flushUnsentOnHide);
 window.addEventListener('focus',()=>autoSyncRoles().forEach(scheduleSync));
 setTimeout(()=>autoSyncRoles().forEach(scheduleSync),1000);
 
-function art(m){const el=$r('img','raidArt');el.alt=m.name;el.draggable=false;el.src=catchImage(m.id);el.onerror=()=>{el.onerror=()=>{el.removeAttribute('src')};el.src='https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/'+m.id+'.png'};return el}
+const failedArtUrls=new Set(),SPRITE_BASE='https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/';
+function art(m,opts={}){
+ const el=$r('img','raidArt');el.alt=m.name;el.draggable=false;el.decoding='async';if(opts.lazy!==false)el.loading='lazy';
+ const primary=catchImage(m.id),isOfficial=typeof primary==='string'&&primary.includes('/sprites/pokemon/other/official-artwork/');
+ const thumbUrl=SPRITE_BASE+m.id+'.png';
+ const first=opts.thumb&&isOfficial?thumbUrl:primary;
+ const fallback=opts.thumb&&isOfficial?primary:thumbUrl;
+ if(failedArtUrls.has(first)){
+  if(!failedArtUrls.has(fallback))el.src=fallback;
+  return el;
+ }
+ el.onerror=()=>{
+  failedArtUrls.add(first);
+  if(failedArtUrls.has(fallback)){el.onerror=null;el.removeAttribute('src');return}
+  el.onerror=()=>{failedArtUrls.add(fallback);el.onerror=null;el.removeAttribute('src')};
+  el.src=fallback;
+ };
+ el.src=first;
+ return el;
+}
 const random=n=>Math.floor(Math.random()*n),pick=a=>a[random(a.length)],range=(a,b)=>a+random(b-a+1);
 const KOREAN_WORDS=['나무','바다','하늘','사과','구름','도토리','연필','토끼','모자','우유','오이','고기','기차','바지','구두','아기','하마','바람','가방','꽃다발','강아지','고양이','거북이','나비','오리','병아리','기린','코끼리','여우','사자','호랑이','다람쥐','개구리','물고기','해바라기','민들레','장미','딸기','바나나','포도','수박','참외','귤나무','복숭아','감자','고구마','옥수수','당근','토마토','오렌지','주스','요구르트','치즈','빵집','달걀','숟가락','젓가락','냄비','그릇','접시','컵받침','신발','양말','장갑','우산','시계','의자','책상','이불','베개','친구','학교','놀이터','운동장','자동차','버스','비행기','자전거','신호등','무지개','구급차','눈사람','바닷가','모래성','연못','폭포','별자리','나침반','풍선','비눗방울','색연필','공룡','기타','피아노','종이','상자','수건','비누','거울','도서관','우체국','공원'];
 const ENGLISH_WORDS=['cat','dog','sun','hat','pen','cup','box','pig','bed','map','fish','bird','bat','rat','fox','hen','cow','duck','frog','bear','lion','wolf','goat','ship','boat','bus','car','van','bike','ball','doll','kite','book','bag','desk','door','bell','lamp','sock','shoe','coat','cake','milk','rice','corn','pear','plum','bean','egg','jam','leaf','tree','rain','snow','star','moon','sand','rock','hill','park','hand','foot','nose','chin','ear','eye','leg','arm','red','blue','pink','green','gold','ring','coin','flag','gift','drum','song','nest','net','web','seed','rose','pond','lake','wind','rope','tent','fork','spoon','plate','train','plane','apple','grape','melon','lemon','tiger','zebra','panda'];
@@ -1578,8 +1597,8 @@ function freshQuestion(role,previous,mode=battle?(battle.mode||(battleRoles().le
  const level=forcedType&&[1,2].includes(previous?.level)?previous.level:stageToLegacyLevel(baseStage);
  const limit=subject==='math'?7:24,recent=history.filter(q=>q.subject===subject).slice(-limit);
  const avoid=[...recent.map(q=>q.word).filter(Boolean),...(previous?.word?[previous.word]:[])];
- const signature=q=>q.svgSig?q.typeKey+':'+q.svgSig:q.word?'word:'+q.word:q.clockHour?'clock:'+q.clockHour+':'+(q.clockMinute||0):q.title+':'+q.visual+':'+q.answer;
- const basicSig=q=>q.word?'word:'+q.word:q.title+':'+q.visual+':'+q.answer;
+ const signature=q=>q.svgSig?q.typeKey+':'+q.svgSig:q.word?'word:'+q.word:q.clockHour?'clock:'+q.clockHour+':'+(q.clockMinute||0):q.title+':'+q.visual+':'+String(q.answer).toLowerCase();
+ const basicSig=q=>q.word?'word:'+q.word:q.title+':'+q.visual+':'+String(q.answer).toLowerCase();
  const prior=previous?signature(previous):null,priorBasic=previous?basicSig(previous):null,prevType=!forcedType?inferTypeKey(previous):null;
  const isSecret=!!(battle?.secretRoom&&mode==='cooperative');
  let q,alternate=null;
@@ -1622,11 +1641,12 @@ function freshQuestion(role,previous,mode=battle?(battle.mode||(battleRoles().le
  if(forcedType&&typeof previous?.hand==='boolean'){
   q.hand=handEligible&&previous.hand;
  }else if(canHand){
-  const recentElig=history.slice(-10).filter(h=>h.handElig);
-  const recentHand=recentElig.filter(h=>h.hand).length;
+  const recentWin=history.slice(-10);
+  const recentElig=recentWin.filter(h=>h.handElig);
+  const recentHand=recentWin.filter(h=>h.hand).length;
   if(handRatio>=100)q.hand=true;
-  else if(recentElig.length>=5&&recentHand===0&&handRatio>=20)q.hand=true;
-  else if(recentElig.length>=3&&(recentHand/recentElig.length)<(handRatio/100)-0.25)q.hand=true;
+  else if(recentWin.length>=5&&recentHand===0&&handRatio>=20)q.hand=true;
+  else if(recentElig.length>=2&&(recentHand/recentWin.length)<(handRatio/100)-0.12)q.hand=true;
   else q.hand=random(100)<handRatio;
  }else q.hand=false;
  if(q.hand&&q.typeKey==='math:clock'&&!q.clockMinute){q.choiceOnly=false;q.answer=String(q.clockHour);q.keys=NKEY;q.clockMode='hand';q.prompt='시계를 보고 몇 시인지 숫자로 써 보세요.'}
@@ -1635,10 +1655,12 @@ function freshQuestion(role,previous,mode=battle?(battle.mode||(battleRoles().le
  if(forcedType&&typeof previous?.trace==='boolean'){
   q.trace=traceEligible&&previous.trace;
  }else if(canTrace){
-  const recentElig=history.slice(-12).filter(h=>h.traceElig);
-  const recentTrace=recentElig.filter(h=>h.trace).length;
+  const recentWin=history.slice(-12);
+  const recentElig=recentWin.filter(h=>h.traceElig);
+  const recentTrace=recentWin.filter(h=>h.trace).length;
   if(traceRatio>=100)q.trace=true;
-  else if(recentElig.length>=6&&recentTrace===0&&traceRatio>=10)q.trace=true;
+  else if(recentWin.length>=8&&recentTrace===0&&traceRatio>=10)q.trace=true;
+  else if(recentElig.length>=2&&(recentTrace/recentWin.length)<(traceRatio/100)-0.08)q.trace=true;
   else q.trace=random(100)<traceRatio;
  }else q.trace=false;
  // V134 Minhu 6-stage Hangul/English writing ladder (3-1 directTrace .. 4-3 wordWrite).
@@ -1895,14 +1917,14 @@ function buildCollectionBody(role,onBack,onEvolve,onRefresh){
  wrap.append(summary);
  const list=$r('div','raidUnifiedList raidRosterList');list.dataset.collectionRole=role;
  if(!p.roster.length)list.append($r('p','','잡은 포켓몬이 없어요. 기존 포획 기록을 가져오거나 게임을 시작해 보세요.'));
- for(const m of p.roster){
+ const makeOwnedCard=m=>{
   const card=$r('div','raidOwnedCard');applyMonVisualClasses(card,m);
   const tier=monVisualTier(m.monLevel);
   if(tier>=30)card.append($r('span','raidCrownBadge','👑'));
   const badgeRow=$r('div','raidCardTopRow');
   badgeRow.append($r('span','raidCountBadge',String(m.count)));
   if(m.specialCount>0)badgeRow.append($r('span','raidSpecialBadge','✦ 특별 '+m.specialCount));
-  card.append(badgeRow,art(m),$r('strong','',m.name),$r('small','','Lv.'+m.monLevel+(m.power?' · 강화 +'+m.power:'')),monXpBar(m));
+  card.append(badgeRow,art(m,{thumb:true}),$r('strong','',m.name),$r('small','','Lv.'+m.monLevel+(m.power?' · 강화 +'+m.power:'')),monXpBar(m));
   if(m.specialCount>0)card.append($r('small','raidSpecialCounts','일반 '+m.normalCount+' · ✨ 특별 '+m.specialCount));
   if(tier>=20&&!m.awakened&&m.normalCount>=1){
    const awk=button('✨ 특별 외형 각성',()=>{if(!confirm(m.name+' 한 마리를 특별 외형으로 각성할까요? (공격력은 동일해요)'))return;try{addEvent(role,'awaken',{monId:m.id},'awaken-'+role+'-'+m.id);sound('special');onRefresh()}catch(e){alert(e.message)}},'raidAwakenBtn');
@@ -1913,7 +1935,30 @@ function buildCollectionBody(role,onBack,onEvolve,onRefresh){
   if(m.count>=3&&m.normalCount>=2&&m.id<=1025)card.append(button('진화 확인',()=>onEvolve(m)));
   if(m.count>1&&m.normalCount>=1)card.append(button('강화',()=>{if(confirm('일반 중복 1마리를 사용해 강화할까요? (특별 외형은 보호돼요)')){try{addEvent(role,'upgrade',{monId:m.id});onRefresh()}catch(e){alert(e.message)}}}));
   else if(m.count>1&&m.normalCount===0)card.append($r('small','raidSpecialProtect','특별 외형 보호됨'));
-  list.append(card);
+  return card;
+ };
+ const appendChunk=(start,end)=>{
+  const frag=typeof document.createDocumentFragment==='function'?document.createDocumentFragment():null;
+  for(let i=start;i<end;i++){const c=makeOwnedCard(p.roster[i]);if(frag)frag.append(c);else list.append(c)}
+  if(frag)list.append(frag);
+ };
+ if(p.roster.length<=48){
+  appendChunk(0,p.roster.length);
+ }else{
+  const ticket=session,BATCH=36;
+  appendChunk(0,Math.min(BATCH,p.roster.length));
+  let idx=BATCH;
+  const pump=()=>{
+   if(session!==ticket||!list.isConnected)return;
+   const next=Math.min(idx+BATCH,p.roster.length);
+   appendChunk(idx,next);idx=next;
+   if(idx<p.roster.length){
+    if(typeof requestAnimationFrame==='function')requestAnimationFrame(pump);
+    else setTimeout(pump,0);
+   }
+  };
+  if(typeof requestAnimationFrame==='function')requestAnimationFrame(pump);
+  else setTimeout(pump,0);
  }
  wrap.append(list);return wrap;
 }
@@ -2244,7 +2289,7 @@ function playSecretRoomEntrance(boss,onDone){
  }
  const burst=$r('div','raidVaultBurst');
  const reveal=$r('div','raidVaultReveal');
- reveal.append($r('span','raidSecretTag','✨ 비밀 전설의 방 개방 ✨'),art(boss),$r('h2','',boss.name+' 등장!'),$r('p','','두 명이 힘을 합쳐 +1~2단계 도전을 이겨 내요!'));
+ reveal.append($r('span','raidSecretTag','✨ 비밀 전설의 방 개방 ✨'),art(boss,{lazy:false}),$r('h2','',boss.name+' 등장!'),$r('p','','두 명이 힘을 합쳐 +1~2단계 도전을 이겨 내요!'));
  const skipBtn=button('⚔ 바로 입장하기',()=>{finish()},'raidPrimary raidVaultSkip');
  overlay.append(nebula,doorL,doorR,lock,keysLayer,burst,reveal,skipBtn);
  root.append(overlay);
@@ -2326,7 +2371,7 @@ function perceivedBossStars(boss,mode=boss?.mode||raidMode(),modeBal=effectiveRa
 }
 function starLabel(stars){return '★'.repeat(stars)+' '+(stars===1?'쉬움':stars===2?'보통':'어려움')}
 function bossRarityTag(tier){return tier==='mythical'?'🌟 환상':tier==='legendary'?'✨ 전설':''}
-function renderBossBoard(){if(!root)return;const body=shell('레이드 보스 선택');body.classList.add('raidRaidLobby','raidBossBoard');const mode=raidMode(),modeBal=effectiveRaidBalance(mode),level=teamLevel(),next=Object.values(raidTiers(mode)).find(t=>t.level>level),cScale=counterScaleFor(raidRoles())*modeBal.counterScale;body.append(button('↩ 캐릭터 화면',()=>{resetRaidSelection();renderLobby()},'raidBackToTrainer'),$r('p','raidUnlockText',raidRoles().map(r=>NAMES[r]+' Lv.'+profile(r).level).join(' · ')+(mode==='cooperative'?' · 팀 Lv.'+level:' · 1인 레이드(전설·환상은 2인 협동 전용)')+(next?' · '+next.label+' 해금 Lv.'+next.level:' · 현재 모드 모든 등급 도전 가능')),secretRoomVaultCard());if(!bossOptions.length){body.append($r('h2','',''+(previewError||'도전할 보스 3마리를 찾는 중…')));if(previewError)body.append(button('다시 불러오기',()=>{previewError='';renderBossBoard()},'raidPrimary'));else ensureBossOptions()}else{const grid=$r('div','raidBossChoiceGrid');for(const boss of bossOptions){const card=$r('div','raidBossChoice'),stars=perceivedBossStars(boss,mode,modeBal),rare=bossRarityTag(boss.tier);card.dataset.tier=boss.tier;card.dataset.stars=String(stars);const topRow=$r('div','raidBossCardBadges');topRow.append($r('strong','raidBossStars',starLabel(stars)));if(rare)topRow.append($r('span','raidBossRareTag',rare));card.append(topRow,$r('small','raidBossUnlock','해금 Lv.'+boss.requiredLevel),art(boss),$r('h2','',boss.name),$r('p','','타입 '+boss.types.map(t=>types[t]||t).join(' · ')),$r('small','','기본 체력 '+Math.round(boss.hp*modeBal.bossHpScale)+' · 반격 '+Math.round(boss.interval*cScale/100)/10+'초'));const pickBoss=button(canChallenge(boss)?'도전하기':'레벨 부족',()=>{if(!canChallenge(boss))return;previewBoss=boss;selected={};ready={};rosterScroll={};renderLobby()},'raidPrimary');pickBoss.disabled=!canChallenge(boss);card.append(pickBoss);grid.append(card)}body.append(grid)}root.append(body)}
+function renderBossBoard(){if(!root)return;const body=shell('레이드 보스 선택');body.classList.add('raidRaidLobby','raidBossBoard');const mode=raidMode(),modeBal=effectiveRaidBalance(mode),level=teamLevel(),next=Object.values(raidTiers(mode)).find(t=>t.level>level),cScale=counterScaleFor(raidRoles())*modeBal.counterScale;body.append(button('↩ 캐릭터 화면',()=>{resetRaidSelection();renderLobby()},'raidBackToTrainer'),$r('p','raidUnlockText',raidRoles().map(r=>NAMES[r]+' Lv.'+profile(r).level).join(' · ')+(mode==='cooperative'?' · 팀 Lv.'+level:' · 1인 레이드(전설·환상은 2인 협동 전용)')+(next?' · '+next.label+' 해금 Lv.'+next.level:' · 현재 모드 모든 등급 도전 가능')),secretRoomVaultCard());if(!bossOptions.length){body.append($r('h2','',''+(previewError||'도전할 보스 3마리를 찾는 중…')));if(previewError)body.append(button('다시 불러오기',()=>{previewError='';renderBossBoard()},'raidPrimary'));else ensureBossOptions()}else{const grid=$r('div','raidBossChoiceGrid');for(const boss of bossOptions){const card=$r('div','raidBossChoice'),stars=perceivedBossStars(boss,mode,modeBal),rare=bossRarityTag(boss.tier);card.dataset.tier=boss.tier;card.dataset.stars=String(stars);const topRow=$r('div','raidBossCardBadges');topRow.append($r('strong','raidBossStars',starLabel(stars)));if(rare)topRow.append($r('span','raidBossRareTag',rare));card.append(topRow,$r('small','raidBossUnlock','해금 Lv.'+boss.requiredLevel),art(boss,{lazy:false}),$r('h2','',boss.name),$r('p','','타입 '+boss.types.map(t=>types[t]||t).join(' · ')),$r('small','','기본 체력 '+Math.round(boss.hp*modeBal.bossHpScale)+' · 반격 '+Math.round(boss.interval*cScale/100)/10+'초'));const pickBoss=button(canChallenge(boss)?'도전하기':'레벨 부족',()=>{if(!canChallenge(boss))return;previewBoss=boss;selected={};ready={};rosterScroll={};renderLobby()},'raidPrimary');pickBoss.disabled=!canChallenge(boss);card.append(pickBoss);grid.append(card)}body.append(grid)}root.append(body)}
 function selectedParty(role){const cur=selected[role];if(Array.isArray(cur))return cur;return cur?[cur]:[]}
 function togglePartyMon(role,mon){
  const list=selectedParty(role).filter(x=>!x.practice),idx=list.findIndex(x=>x.id===mon.id);
@@ -2335,7 +2380,7 @@ function togglePartyMon(role,mon){
  else{list.shift();list.push(mon)}
  selected[role]=list;ready[role]=false;renderLobby();
 }
-function renderLobby(){if(!root)return;if(!raidSelecting){renderRaidMenu();return}if(!previewBoss){renderBossBoard();return}for(const el of root.querySelectorAll?.('.raidRosterList[data-roster-role]')||[])rosterScroll[el.dataset.rosterRole]=el.scrollTop||0;const body=shell('출전 포켓몬 선택');body.classList.add('raidRaidLobby');if(previewBoss.secretRoom)body.classList.add('raidSecretRoomTheme');const mode=raidMode(),modeBal=effectiveRaidBalance(mode),hero=$r('div','raidBossPreview'+(previewBoss.secretRoom?' raidSecretPreview':'')),cScale=counterScaleFor(raidRoles())*modeBal.counterScale,stars=perceivedBossStars(previewBoss,mode,modeBal),rare=previewBoss.secretRoom?'🗝️ 비밀 전설의 방':bossRarityTag(previewBoss.tier);if(previewBoss){const info=$r('div','');info.append($r('h2','',previewBoss.name+' · '+starLabel(stars)+(rare?' · '+rare:'')),$r('p','','타입 '+previewBoss.types.map(t=>types[t]||t).join(' · ')),$r('p','','추천 공격 타입: '+recommendedTypes(previewBoss.types)),$r('small','',(previewBoss.secretRoom?'✨ +1~2단계 도전 문제 · 각자 최소 4문제 협동 · 포획 6회 · ':'')+'첫 반격 '+Math.round(previewBoss.first*cScale/100)/10+'초 · 이후 '+Math.round(previewBoss.interval*cScale/100)/10+'초'));hero.append(art(previewBoss),info)}else{hero.append($r('p','',previewError||'레이드 보스를 찾는 중…'));if(previewError)hero.append(button('다시 불러오기',()=>{previewError="";renderLobby()}));else ensureBossOptions()}body.append(hero);if(!previewBoss){root.append(body);return}const controls=$r('div','raidLobbyControls');controls.append(button('↩ 캐릭터 화면',()=>{resetRaidSelection();renderLobby()}),button('↩ 보스 선택',()=>{previewBoss=null;selected={};ready={};rosterScroll={};renderLobby()}),button('통합 포획 목록',()=>renderCollection(null)),button('보유 몬스터 새로고침',async()=>{await Promise.all(raidRoles().map(sync));if(root&&!battle)renderLobby()}));body.append(controls);const grid=$r('div','raidRosterGrid');
+function renderLobby(){if(!root)return;if(!raidSelecting){renderRaidMenu();return}if(!previewBoss){renderBossBoard();return}for(const el of root.querySelectorAll?.('.raidRosterList[data-roster-role]')||[])rosterScroll[el.dataset.rosterRole]=el.scrollTop||0;const body=shell('출전 포켓몬 선택');body.classList.add('raidRaidLobby');if(previewBoss.secretRoom)body.classList.add('raidSecretRoomTheme');const mode=raidMode(),modeBal=effectiveRaidBalance(mode),hero=$r('div','raidBossPreview'+(previewBoss.secretRoom?' raidSecretPreview':'')),cScale=counterScaleFor(raidRoles())*modeBal.counterScale,stars=perceivedBossStars(previewBoss,mode,modeBal),rare=previewBoss.secretRoom?'🗝️ 비밀 전설의 방':bossRarityTag(previewBoss.tier);if(previewBoss){const info=$r('div','');info.append($r('h2','',previewBoss.name+' · '+starLabel(stars)+(rare?' · '+rare:'')),$r('p','','타입 '+previewBoss.types.map(t=>types[t]||t).join(' · ')),$r('p','','추천 공격 타입: '+recommendedTypes(previewBoss.types)),$r('small','',(previewBoss.secretRoom?'✨ +1~2단계 도전 문제 · 각자 최소 4문제 협동 · 포획 6회 · ':'')+'첫 반격 '+Math.round(previewBoss.first*cScale/100)/10+'초 · 이후 '+Math.round(previewBoss.interval*cScale/100)/10+'초'));hero.append(art(previewBoss,{lazy:false}),info)}else{hero.append($r('p','',previewError||'레이드 보스를 찾는 중…'));if(previewError)hero.append(button('다시 불러오기',()=>{previewError="";renderLobby()}));else ensureBossOptions()}body.append(hero);if(!previewBoss){root.append(body);return}const controls=$r('div','raidLobbyControls');controls.append(button('↩ 캐릭터 화면',()=>{resetRaidSelection();renderLobby()}),button('↩ 보스 선택',()=>{previewBoss=null;selected={};ready={};rosterScroll={};renderLobby()}),button('통합 포획 목록',()=>renderCollection(null)),button('보유 몬스터 새로고침',async()=>{await Promise.all(raidRoles().map(sync));if(root&&!battle)renderLobby()}));body.append(controls);const grid=$r('div','raidRosterGrid');
  for(const role of raidRoles()){const p=profile(role),aScale=roleTuning(role).attackScale,card=$r('div','raidRoster'),party=selectedParty(role);card.append($r('h2','',NAMES[role]+' · Lv.'+p.level+' ('+party.length+'/'+Math.min(3,Math.max(1,p.roster.length))+'마리)'),$r('p','','경험치 '+p.xpPart+'/'+p.xpNeeded+' · 기본 공격력 '+raidAttackPower(p.level,0,1,1,aScale)+' · '+p.wins+'승'));const status=$r('small','',syncState[role]);status.dataset.raidSync=role;card.append(status);const list=$r('div','raidRosterList');list.dataset.rosterRole=role;if(!p.roster.length){list.append($r('p','','잡은 포켓몬이 없어요. 연습 파트너로 시작할 수 있어요.'))}
  for(const m of [...p.roster].sort((a,b)=>b.monLevel-a.monLevel||a.id-b.id)){
   const order=party.findIndex(x=>x.id===m.id)+1;
@@ -2354,7 +2399,7 @@ function renderLobby(){if(!root)return;if(!raidSelecting){renderRaidMenu();retur
   if(order>0){const ob=$r('span','raidPartyOrderBadge',String(order));ob.dataset.partyOrder=String(order);topRow.append(ob)}
   if(m.specialCount>0)topRow.append($r('span','raidSpecialCorner','✦'));
   topRow.append($r('span','raidCountBadge',String(m.count)));
-  item.append(topRow,art(m),$r('strong','',m.name),$r('small','raidMonLv','Lv.'+(m.monLevel||1)+(m.power?' · +'+m.power:'')),monXpBar(m));
+  item.append(topRow,art(m,{thumb:true}),$r('strong','',m.name),$r('small','raidMonLv','Lv.'+(m.monLevel||1)+(m.power?' · +'+m.power:'')),monXpBar(m));
   if(m.count>1&&m.normalCount>=1){
    const up=button('⬆ 강화',()=>{
     try{
@@ -2388,7 +2433,7 @@ function renderLobby(){if(!root)return;if(!raidSelecting){renderRaidMenu();retur
  }
  const start=tap(ready[role]?'✓ 준비 완료':'⚔ '+NAMES[role]+' 시작',()=>markReady(role),'raidPrimary raidReadyButton');start.dataset.readyRole=role;start.disabled=busy||!party.length;start.setAttribute('aria-pressed',String(!!ready[role]));card.append(start);grid.append(card)}body.append(grid);root.append(body);for(const el of body.querySelectorAll?.('.raidRosterList[data-roster-role]')||[]){const top=rosterScroll[el.dataset.rosterRole];if(top)el.scrollTop=top}watchTraits(body)}
 function markReady(role){if(!root||busy||!previewBoss||!selectedParty(role).length||!raidRoles().includes(role))return;ready[role]=!ready[role];const b=root.querySelector('[data-ready-role="'+role+'"]');if(b){b.textContent=ready[role]?'✓ 준비 완료':'⚔ '+NAMES[role]+' 시작';b.setAttribute('aria-pressed',String(ready[role]))}if(raidRoles().length&&raidRoles().every(r=>ready[r]&&selectedParty(r).length))startRaid()}
-async function renderRaidEvolution(role,m,back=renderLobby){const ticket=session;const body=shell(NAMES[role]+'의 진화');body.append($r('p','','진화 정보를 불러오는 중…'),button('↩ 돌아가기',back));root.append(body);try{const choices=await getCatchEvolutionChoices(m.id);if(!root||session!==ticket||!body.isConnected)return;body.firstChild.textContent=choices.length?'진화할 모습을 골라 주세요.':'더 진화할 수 없어요.';const list=$r('div','raidRosterList');for(const target of choices){const cost=target.mega?4:2,btn=button('',()=>{if(m.count<cost+1||m.normalCount<cost)return;if(!confirm((cost+1)+'마리 중 일반 '+cost+'마리를 사용해 진화할까요? (특별 외형은 보호돼요)'))return;try{addEvent(role,'raidEvolve',{from:m.id,mon:cleanMon(target),cost,via:'unified'});const next=profile(role).roster.find(x=>x.id===target.id);if(next){selected[role]=[next];ready[role]=false;sound('special')}back()}catch(e){alert(e.message)}},'raidMon');btn.disabled=m.count<cost+1||m.normalCount<cost;btn.append(art(target),$r('strong','',target.name),$r('small','',m.normalCount+' / '+cost+' 일반'));list.append(btn)}body.insertBefore(list,body.lastChild)}catch{if(body.isConnected)body.firstChild.textContent='진화 정보를 불러오지 못했어요.'}}
+async function renderRaidEvolution(role,m,back=renderLobby){const ticket=session;const body=shell(NAMES[role]+'의 진화');body.append($r('p','','진화 정보를 불러오는 중…'),button('↩ 돌아가기',back));root.append(body);try{const choices=await getCatchEvolutionChoices(m.id);if(!root||session!==ticket||!body.isConnected)return;body.firstChild.textContent=choices.length?'진화할 모습을 골라 주세요.':'더 진화할 수 없어요.';const list=$r('div','raidRosterList');for(const target of choices){const cost=target.mega?4:2,btn=button('',()=>{if(m.count<cost+1||m.normalCount<cost)return;if(!confirm((cost+1)+'마리 중 일반 '+cost+'마리를 사용해 진화할까요? (특별 외형은 보호돼요)'))return;try{addEvent(role,'raidEvolve',{from:m.id,mon:cleanMon(target),cost,via:'unified'});const next=profile(role).roster.find(x=>x.id===target.id);if(next){selected[role]=[next];ready[role]=false;sound('special')}back()}catch(e){alert(e.message)}},'raidMon');btn.disabled=m.count<cost+1||m.normalCount<cost;btn.append(art(target,{thumb:true}),$r('strong','',target.name),$r('small','',m.normalCount+' / '+cost+' 일반'));list.append(btn)}body.insertBefore(list,body.lastChild)}catch{if(body.isConnected)body.firstChild.textContent='진화 정보를 불러오지 못했어요.'}}
 // Six-digit pairing is a temporary rendezvous, never the permanent encryption key.
 const pairSessions={},pairTTL=10*60*1000;
 function sixCode(){let n;do{n=crypto.getRandomValues(new Uint32Array(1))[0]}while(n>=4294000000);return String(n%1000000).padStart(6,'0')}
@@ -3096,7 +3141,7 @@ function bossImage(){return root?.querySelector('.raidBoss>.raidArt')}
 function updateLife(role){const p=battle.players[role],card=root?.querySelector('[data-player="'+role+'"]');if(card){card.querySelector('.raidPlayerHPFill').style.width=(100*p.hp/p.maxHp)+'%';card.querySelector('.raidPlayerHPText').textContent='♥ '+p.hp+'/'+p.maxHp;card.classList.toggle('raidLowHP',p.hp/p.maxHp<=.25)}}
 function bossAttack(){if(!battle||battle.phase!=='battle'||battle.finishing||battle.counterPending)return;const current=battle;current.counterPending=true;const t=battle.boss.types[battle.attackCount++%battle.boss.types.length],hits=[];let finished=0;const boss=root?.querySelector('.raidBossEffect');if(boss)boss.textContent=(types[t]||t)+' 반격!';const roles=battleRoles(),modeBal=current.modeBal||effectiveRaidBalance(current.mode||(roles.length===1?'solo':'cooperative'),roles),atkScale=(modeBal.bossAttackScale||1)*(current.secretRoom?1.08:1);for(const role of roles){const p=current.players[role],m=activeMon(role),mult=effectiveness(t,m.types),partyCount=p.party?.length||1,partyScale=partyCount>=3?1:partyCount===2?0.86:0.72,dmg=mult===0?0:Math.min(45,Math.max(1,Math.round(((current.boss.attack||9)+Math.min(3,Math.floor(current.attackCount/3)))*mult*partyScale*atkScale)));flyAttack(bossImage(),playerImage(role),'✦',(types[t]||t)+' 반격',t,false,color=>{if(current.finishing||current.hp===0)return;p.hp=Math.max(0,p.hp-dmg);if(p.party?.length){const slot=p.party[p.activeIndex||0];if(slot)slot.hp=p.hp;if(p.hp<=0&&slot){slot.fainted=true;const nextIdx=p.party.findIndex(x=>!x.fainted&&x.hp>0);if(nextIdx>=0){p.activeIndex=nextIdx;const nextMon=p.party[nextIdx];current.team[role]=nextMon;p.hp=nextMon.hp;p.maxHp=nextMon.maxHp;p.feedback=slot.name+' 기절! '+nextMon.name+' 출전!';hits.push(NAMES[role]+' '+slot.name+'→'+nextMon.name);refreshPlayer(role,false)}else{hits.push(NAMES[role]+' 전원 기절!')}}else{const reason=mult===0?immunityReason(t,m.types):'';hits.push(NAMES[role]+(dmg?' −'+dmg+' (×'+mult+')':' 방어 성공! '+(reason||'면역')))}}else{const reason=mult===0?immunityReason(t,m.types):'';hits.push(NAMES[role]+(dmg?' −'+dmg+' (×'+mult+')':' 방어 성공! '+(reason||'면역')))}updateLife(role);floatHit(playerImage(role),color,dmg?'−'+dmg:'방어!');sound('hit');if(++finished===roles.length){current.counterPending=false;current.effect=(types[t]||t)+' 반격! '+hits.join(' · ');if(boss?.isConnected)boss.textContent=current.effect;const teamDead=r=>{const pl=current.players[r];return pl.party?.length?pl.party.every(x=>x.fainted||x.hp<=0):pl.hp<=0};if(roles.some(teamDead)){current.phase='failed';stopRaidAiChecks();stopAttacks();flushStudy(current);awardTraining(false);setTimeout(()=>{if(battle===current&&current.phase==='failed')renderFailure()},450)}}})}}
 
-function renderFailure(){stopRaidAiChecks();clearFxArtifacts();const boss=battle.boss,body=shell('레이드 실패');body.append($r('h2','','체력이 모두 떨어졌어요!'),art(boss),$r('p','',battleRoles().map(r=>NAMES[r]+' ♥ '+battle.players[r].hp+'/'+battle.players[r].maxHp+(battle.players[r].trainingXp?' · 출전 경험치 +'+battle.players[r].trainingXp:'')).join(' · ')),button('다시 도전',()=>{battle=null;previewBoss=boss;raidSelecting=true;selected={};ready={};renderLobby()},'raidPrimary'),button('레이드 메뉴',()=>{battle=null;raidSelecting=false;renderLobby()}));body.classList.add('raidFailure');root.append(body)}
+function renderFailure(){stopRaidAiChecks();clearFxArtifacts();const boss=battle.boss,body=shell('레이드 실패');body.append($r('h2','','체력이 모두 떨어졌어요!'),art(boss,{lazy:false}),$r('p','',battleRoles().map(r=>NAMES[r]+' ♥ '+battle.players[r].hp+'/'+battle.players[r].maxHp+(battle.players[r].trainingXp?' · 출전 경험치 +'+battle.players[r].trainingXp:'')).join(' · ')),button('다시 도전',()=>{battle=null;previewBoss=boss;raidSelecting=true;selected={};ready={};renderLobby()},'raidPrimary'),button('레이드 메뉴',()=>{battle=null;raidSelecting=false;renderLobby()}));body.classList.add('raidFailure');root.append(body)}
 function drawJamoWord(q,p,inlineInk=null){const wrap=$r('div','raidWord');let slot=null;for(const [i,ch] of [...q.word].entries()){if(i!==q.target){wrap.append($r('div','raidFullSyllable',ch));continue}const grid=$r('div','raidJamoGrid');grid.style.gridTemplateAreas=q.task.areas.join(' ');grid.style.gridTemplateColumns=q.task.columns;grid.style.gridTemplateRows=q.task.rows;for(const part of q.task.parts){const el=$r('span','raidJamoPart'+(part.missing?' raidJamoBlank':''),part.missing?(JOIN_KEYS[p.input]||p.input):part.text);el.style.gridArea=part.area;if(part.missing){slot=el;el.setAttribute('aria-label','빈칸');if(inlineInk){el.textContent='';el.classList.add('raidInlineBlank');el.append(inlineInk)}}grid.append(el)}wrap.append(grid)}return {wrap,update:()=>{if(slot&&!inlineInk)slot.textContent=JOIN_KEYS[p.input]||p.input}}}
 // V128: Upgraded offline handwriting recognizer (stroke-width normalization, 4-dir HoG, holes, multi-angle, kid stroke templates) + hybrid Gemini AI fallback.
 const INK_SIDE=32,INK_MAX_SCORE=5.4,RAID_AI_URL='https://pokedex-ai.khg1077.workers.dev',RAID_AI_TIMEOUT_MS=8000,inkTemplateCache=new Map();
@@ -3341,7 +3386,7 @@ function playerPanel(role){
 }
 function skipRaidQuestion(role,automatic=false){if(!battle||battle.phase!=='battle')return;const p=battle.players[role];if(!p||p.locked)return;stopRaidAiChecks(role);recordStudyAttempt(battle,role,p,{skipped:true,autoSkip:automatic});stopRaidSpeech(role,p.q);p.q=freshQuestion(role,p.q,undefined,true);p.tracePhase=false;p.traceChars=null;p.traceUsed=false;p.tracePassed=false;p.memoryRevealed=false;p.qAt=Date.now();clearInkState(p);p.input='';p.wrong=0;p.recogFail=0;p.recogUncertain=0;p.keyGroup=0;p.shift=false;p.feedback=automatic?'다음 문제로 넘어갔어요.':'새 문제!';refreshPlayer(role)}
 function refreshPlayer(role,attack=false){const old=root?.querySelector('[data-player="'+role+'"]');if(old)old.replaceWith(playerPanel(role));const boss=root?.querySelector('.raidBoss');if(boss&&attack){boss.querySelector('.raidBossHP>div').style.width=(battle.hp/battle.boss.hp*100)+'%';boss.querySelector('.raidBossHP+strong').textContent=battle.hp+' / '+battle.boss.hp;boss.querySelector('.raidBossEffect').textContent=battle.effect||'';boss.classList.remove('raidHit','raidCounter');void boss.offsetWidth;boss.classList.add('raidHit');if(battle.counter)boss.classList.add('raidCounter');boss.dataset.hit=battle.hitType||'normal'}}
-function renderBattle(){if(!root||!battle)return;const body=shell('협동 전투');if(battle.secretRoom)body.classList.add('raidSecretBattle');const layout=$r('div','raidBattle');const boss=$r('div','raidBoss'+(battle.secretRoom?' raidSecretBoss':'')),stars=battle.boss.stars||perceivedBossStars(battle.boss,battle.mode,battle.modeBal),rare=battle.secretRoom?'🗝️ 비밀 전설의 방':bossRarityTag(battle.boss.tier);boss.append($r('small','',starLabel(stars)+(rare?' · '+rare:'')),$r('h2','',battle.boss.name),art(battle.boss));const meter=$r('div','raidBossHP'),fill=$r('div');fill.style.width=(battle.hp/battle.boss.hp*100)+'%';meter.append(fill);boss.append(meter,$r('strong','',battle.hp+' / '+battle.boss.hp),$r('p','','타입 '+battle.boss.types.map(t=>types[t]||t).join(' · ')));const fx=$r('div','raidBossEffect',battle.effect||(battle.secretRoom?'✨ 두 명이 힘을 합쳐 비밀 전설을 이겨 내요!':battleRoles().length===1?'문제를 풀고 공격해요!':'두 아이 모두 문제를 풀어요!'));boss.append(fx,$r('div','raidBossClock','⚠ 다음 반격 '+Math.ceil(battle.untilAttack/1000)+'초'));if(battle.effect){boss.classList.add('raidHit');boss.dataset.hit=battle.hitType||'normal'}if(battleRoles().length===1)layout.append(boss,playerPanel(battleRoles()[0]));else layout.append(playerPanel('dohu'),boss,playerPanel('minhu'));body.append(layout);root.append(body)}
+function renderBattle(){if(!root||!battle)return;const body=shell('협동 전투');if(battle.secretRoom)body.classList.add('raidSecretBattle');const layout=$r('div','raidBattle');const boss=$r('div','raidBoss'+(battle.secretRoom?' raidSecretBoss':'')),stars=battle.boss.stars||perceivedBossStars(battle.boss,battle.mode,battle.modeBal),rare=battle.secretRoom?'🗝️ 비밀 전설의 방':bossRarityTag(battle.boss.tier);boss.append($r('small','',starLabel(stars)+(rare?' · '+rare:'')),$r('h2','',battle.boss.name),art(battle.boss,{lazy:false}));const meter=$r('div','raidBossHP'),fill=$r('div');fill.style.width=(battle.hp/battle.boss.hp*100)+'%';meter.append(fill);boss.append(meter,$r('strong','',battle.hp+' / '+battle.boss.hp),$r('p','','타입 '+battle.boss.types.map(t=>types[t]||t).join(' · ')));const fx=$r('div','raidBossEffect',battle.effect||(battle.secretRoom?'✨ 두 명이 힘을 합쳐 비밀 전설을 이겨 내요!':battleRoles().length===1?'문제를 풀고 공격해요!':'두 아이 모두 문제를 풀어요!'));boss.append(fx,$r('div','raidBossClock','⚠ 다음 반격 '+Math.ceil(battle.untilAttack/1000)+'초'));if(battle.effect){boss.classList.add('raidHit');boss.dataset.hit=battle.hitType||'normal'}if(battleRoles().length===1)layout.append(boss,playerPanel(battleRoles()[0]));else layout.append(playerPanel('dohu'),boss,playerPanel('minhu'));body.append(layout);root.append(body)}
 function inkAnswerToInput(q,result){return q.sizes?(q.keyboard==='ko'?expandKeys(jamo(result)):jamo(result)):(q.task||q.jamoPool)&&q.keyboard==='ko'?expandKeys(result):result}
 function answersEqual(q,input){return q.caseSensitive?input===q.answer:String(input).toLowerCase()===String(q.answer).toLowerCase()}
 function finalizeSubmit(role,useHand){if(!battle||battle.phase!=='battle')return;const roles=battleRoles(),p=battle.players[role];if(!p||!roles.includes(role)||p.locked)return;if(!p.tracePassed&&!p.input){p.feedback='먼저 입력해요.';refreshPlayer(role);return}if(!p.tracePassed&&!answersEqual(p.q,p.input)){p.streak=0;p.energy=0;p.wrong=(p.wrong||0)+1;if(useHand){const rText=String(p.inkRead||'');if(!rText||rText.includes('?'))p.recogFail=(p.recogFail||0)+1;else p.recogUncertain=(p.recogUncertain||0)+1}if(p.wrong>=3){skipRaidQuestion(role,true);return}if(useHand){const expected=handwritingExpected(p.q,p),readChars=[...(p.inkRead||'')];if(expected.length>1&&Array.isArray(p.ink)&&p.ink.length===expected.length){if(!p.inkReview||p.inkReview.length!==expected.length)p.inkReview=expected.map(()=>null);if(!p.inkOk||p.inkOk.length!==expected.length)p.inkOk=expected.map(()=>null);const retry=[];for(let i=0;i<expected.length;i++){const ok=(readChars[i]||'').toLowerCase()===expected[i].toLowerCase();if(ok){p.inkReview[i]='ok';p.inkOk[i]=expected[i]}else{p.inkReview[i]='wrong';p.inkOk[i]=null;p.ink[i]=[];retry.push(i+1)}}p.inkHistory=(p.inkHistory||[]).filter(idx=>!retry.includes(idx+1));p.feedback='인식: '+(p.inkRead||'?')+' · '+(retry.length?retry.join(', ')+'번째 칸만 다시 써요':'다시 해 볼까요?')+' ('+p.wrong+'/3)'}else{clearInkState(p);p.ink=expected.map(()=>[]);p.inkReview=expected.map(()=>'wrong');p.feedback=(p.inkRead==='?'?'조금 더 또렷하게 써 볼까요? ':'인식: '+p.inkRead+' · 다시 해 볼까요? ')+'('+p.wrong+'/3)'}}else{p.feedback='다시 해 볼까요? ('+p.wrong+'/3)'}p.input='';p.keyGroup=0;p.shift=false;refreshPlayer(role);return}
@@ -3432,7 +3477,7 @@ function captureCard(role){
  const levelUp=levelUpCard(role,p);if(levelUp)card.append(levelUp);
  const xpBits=[];if(p.winXp)xpBits.push('승리 +'+p.winXp);if(p.captureXp)xpBits.push('포획 +'+p.captureXp);if(p.trainingXp)xpBits.push('훈련 +'+p.trainingXp);
  if(xpBits.length)card.append($r('small','raidCaptureXp',xpBits.join(' · ')+' XP'));
- const stage=$r('div','raidCaptureScene');stage.append(art(battle.boss));
+ const stage=$r('div','raidCaptureScene');stage.append(art(battle.boss,{lazy:false}));
  if(p.caught)stage.classList.add('raidCaught');else if(p.fled)stage.classList.add('raidCaptureFled');else if(p.capturing)stage.classList.add('raidCaptureInBall');else if(p.capture>0)stage.classList.add('raidCaptureEscaped');
  if(p.caught){
   stage.append($r('div','raidCaptureWin',p.caughtSpecial?'✨ 특별 외형 포획 성공!':'✓ 포획 성공!'));
