@@ -51,7 +51,7 @@ function makeV134Client({fetcher=null,store=new Map(),aiToken='',attachAi=true}=
  });
  const instrumented=source.replace(
   'window.FamilyRaid={deviceMode',
-  'window.test={APP_VERSION,SUBJECT_NAMES,QUESTION_CATALOG,STUDY_TYPES,LEGACY_TYPE_ALIASES,V134_NEW_TYPES,MINHU_EXCLUDED_TYPES,CURRICULUM_STAGES,HAND_STROKES,UPPER_HAND_STROKES,kstParts,formatKstDateTime,normalizeTypeKey,lastPlayTimestamp,roleConfig,effectiveTypeConfig,setRoleConfig,settings,saveSettings,validEvent,validConfigPatch,defaultQuestionTypes,enabledQuestionTypes,availableQuestionTypes,question,previewQuestion,freshQuestion,raidQuestionSpeech,maybeAutoSpeak,traceTarget,evaluateTrace,answersEqual,parseStrokeSpec,recordStudyAttempt,flushStudy,recommendTypeStage,studyExportData,studyCsv,addEvent,events,profile,project,renderSettings,openAiAnalysisModal,triggerDailyAiAnalysis,buildAiAnalysisContext,playerPanel,submit,finalizeSubmit,skipRaidQuestion,sync,getRoot:()=>root,setRoot:v=>{root=v},getBattle:()=>battle,setBattle:v=>{battle=v},setParentUnlocked:v=>{parentUnlocked=v}};window.FamilyRaid={deviceMode'
+  'window.test={APP_VERSION,SUBJECT_NAMES,QUESTION_CATALOG,STUDY_TYPES,LEGACY_TYPE_ALIASES,V134_NEW_TYPES,MINHU_EXCLUDED_TYPES,CURRICULUM_STAGES,HAND_STROKES,UPPER_HAND_STROKES,kstParts,formatKstDateTime,normalizeTypeKey,lastPlayTimestamp,roleConfig,effectiveTypeConfig,setRoleConfig,settings,saveSettings,validEvent,validConfigPatch,defaultQuestionTypes,enabledQuestionTypes,availableQuestionTypes,question,previewQuestion,freshQuestion,raidQuestionSpeech,maybeAutoSpeak,traceTarget,evaluateTrace,answersEqual,parseStrokeSpec,recordStudyAttempt,flushStudy,recommendTypeStage,studyExportData,studyCsv,addEvent,events,profile,project,renderSettings,openAiAnalysisModal,triggerDailyAiAnalysis,buildAiAnalysisContext,playerPanel,submit,finalizeSubmit,skipRaidQuestion,sync,close,handwritingPad,floatHit,clearFxArtifacts,getFxTimerCount:()=>fxTimers.size,getRoot:()=>root,setRoot:v=>{root=v},getBattle:()=>battle,setBattle:v=>{battle=v},setParentUnlocked:v=>{parentUnlocked=v}};window.FamilyRaid={deviceMode'
  );
  const ballCode=html.slice(html.indexOf('const CATCH_BALLS='),html.indexOf('const CATCH_PROGRESS_KEY='));
  vm.runInContext(jamoCode+'\n'+ballCode+'\n'+html.match(/function boostedCatchChance\([^\n]+/)[0]+'\nconst CATCH_ITEM_CAP=.95,CATCH_ITEM_BOOST=.20;\n'+instrumented,ctx);
@@ -345,5 +345,57 @@ function makeV134Client({fetcher=null,store=new Map(),aiToken='',attachAi=true}=
   console.log('  OK: Gemini AI daily analysis, guards, dedup, cache, and 3-button approval modal');
  }
 
- console.log('PASS V134: 8 domains/65 types, life:* alias preservation, Minhu 6-stage writing ladder & lenient trace, KST last-played timestamp, and Gemini AI daily analysis modal.');
+ // 7. Optimization invariants: lazy accordions, FX cleanup on close(), O(1) handwritingPad pointermove
+ {
+  const C=makeV134Client(),a=C.api;
+  const st=a.settings();st.deviceKind='large';st.deviceMode='shared';a.saveSettings(st);
+  const root=new FakeEl('div');C.bodyEl.append(root);a.setRoot(root);a.setParentUnlocked(true);
+  a.renderSettings();
+  assert.equal(root.querySelectorAll('.raidTypeDetailCard').length,0,'collapsed accordions mount 0 detail cards');
+  const accs=root.querySelectorAll('.raidSubjectAccordion');
+  assert.equal(accs.length,16,'8 domain accordions × 2 children');
+  const dohuMath=accs.find(el=>el.dataset.subjectAccordion==='dohu:math');
+  dohuMath.open=true;dohuMath.ontoggle();
+  const mathCards=dohuMath.querySelectorAll('.raidTypeDetailCard');
+  assert(mathCards.length>=10,'opening math accordion lazily populates math detail cards');
+  // Toggling a checkbox inside math must preserve enabled types from unopened accordions
+  const beforeCount=a.roleConfig('dohu').questionTypes.length;
+  const firstCk=dohuMath.querySelector('input');
+  firstCk.checked=false;firstCk.onchange();
+  const afterTypes=a.roleConfig('dohu').questionTypes;
+  assert.equal(afterTypes.length,beforeCount-1,'unopened accordion types preserved when toggling 1 checkbox');
+  assert(afterTypes.includes('art:color')||afterTypes.includes('hangul:jamo'),'other domain types intact');
+  assert(dohuMath.querySelector('summary').textContent.includes('개 사용 중'),'summary count updated');
+
+  // Direct localStorage mutation invalidates snapshot cache cleanly
+  C.store.set('familyRaidEventsV1:dohu:direct1',JSON.stringify({id:'direct1',at:clock+5000,kind:'study',mode:'solo',v:134,stats:[{s:'math',k:'math:calc',l:2,st:'5-1',h:0,n:1,ok:1,sk:0,w:0,re:0,eu:0,ms:3000,maxMs:3000}]}));
+  assert.equal(a.lastPlayTimestamp('dohu'),clock+5000,'direct localStorage write invalidates cache immediately');
+
+  // FX cleanup on close()
+  const fxTarget=new FakeEl('img');fxTarget.isConnected=true;fxTarget.getBoundingClientRect=()=>({left:10,top:10,width:40,height:40});
+  root.append(fxTarget);
+  a.floatHit(fxTarget,'#ff0','-10');
+  assert(a.getFxTimerCount()>0,'floatHit registers tracked FX timer');
+  assert(root.querySelectorAll('.raidImpact').length===1,'raidImpact node appended');
+  a.close();
+  assert.equal(a.getFxTimerCount(),0,'close() clears all FX timers');
+  assert.equal(root.querySelectorAll('.raidImpact').length,0,'close() removes orphan raidImpact nodes');
+
+  // O(1) incremental canvas pointermove
+  let drawOps=0;
+  const origGetCtx=FakeEl.prototype.getContext;
+  FakeEl.prototype.getContext=()=>({clearRect(){drawOps+=10},fillRect(){},strokeRect(){},beginPath(){},arc(){drawOps++},fill(){drawOps++},moveTo(){},lineTo(){drawOps++},stroke(){drawOps++},save(){},restore(){},fillText(){drawOps+=5}});
+  try{
+   const pad=a.handwritingPad('dohu',{q:{subject:'english',answer:'A'},ink:null,inkReview:null,inkOk:null,inkHistory:[],locked:false},['A']);
+   const c=pad.querySelector('canvas');
+   drawOps=0;
+   c.onpointerdown({pointerId:1,clientX:20,clientY:20,preventDefault(){}});
+   for(let i=1;i<=50;i++)c.onpointermove({pointerId:1,clientX:20+i,clientY:20+(i%10),preventDefault(){}});
+   c.onlostpointercapture({pointerId:1,preventDefault(){}});
+   assert(drawOps<=160,`expected O(1) draw ops for 50 moves, got ${drawOps}`);
+  }finally{FakeEl.prototype.getContext=origGetCtx}
+  console.log('  OK: lazy accordions, cache invalidation, FX cleanup, and O(1) canvas pointermove');
+ }
+
+ console.log('PASS V134: 8 domains/65 types, life:* alias preservation, Minhu 6-stage writing ladder & lenient trace, KST last-played timestamp, Gemini AI daily analysis modal, and runtime optimizations.');
 })().catch(e=>{console.error(e);process.exit(1)});

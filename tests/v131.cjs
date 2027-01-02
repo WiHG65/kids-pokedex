@@ -267,7 +267,9 @@ if(require.main===module)(async()=>{
   // Settings UI renders 8 domain accordions, preview boxes, and raid balance editors
   const root=new FakeEl('div');C.bodyEl.append(root);a.setRoot(root);a.setParentUnlocked(true);
   a.renderSettings();
-  assert(root.querySelectorAll('.raidSubjectAccordion').length>=8,'8 subject accordions rendered');
+  const accs=root.querySelectorAll('.raidSubjectAccordion');
+  assert(accs.length>=8,'8 subject accordions rendered');
+  accs[0].open=true;accs[0].ontoggle?.();
   assert(root.querySelectorAll('.raidPreviewBox').length>0,'live preview boxes rendered');
   assert(root.querySelector('.raidBalanceSection'),'raid balance section rendered');
  }

@@ -218,13 +218,54 @@ function validConfigPatch(p){
  (k==='handRatio'||k==='traceRatio')?Number.isInteger(p[k])&&p[k]>=0&&p[k]<=100:
  typeof p[k]==='number'&&Number.isFinite(p[k])&&p[k]===clampScale(p[k],0.7,k==='counterScale'?1.8:1.6)));
 }
-function configUpdates(role){return Object.values(events()[role]||{}).filter(e=>e.kind==='raidConfig'&&validEvent(e))}
+const parsedEventCache=new Map(),roleEventsCache={dohu:null,minhu:null},profileCache={dohu:null,minhu:null},roleConfigCache={dohu:null,minhu:null},raidBalanceCache=new Map();
+let storeRev=0;
+function invalidateRoleCache(role){
+ if(role){roleEventsCache[role]=null;profileCache[role]=null;roleConfigCache[role]=null}
+ else{for(const r of ROLES){roleEventsCache[r]=null;profileCache[r]=null;roleConfigCache[r]=null}}
+ raidBalanceCache.clear();storeRev++;
+}
+function readEventCached(k,raw){
+ if(raw===null||raw===undefined)return null;
+ const hit=parsedEventCache.get(k);
+ if(hit&&hit.raw===raw)return hit.ev;
+ let ev=null;
+ try{const parsed=JSON.parse(raw);ev=validEvent(parsed)?parsed:null}catch{ev=null}
+ if(parsedEventCache.size>2500&&!parsedEventCache.has(k))parsedEventCache.delete(parsedEventCache.keys().next().value);
+ parsedEventCache.set(k,{raw,ev});
+ return ev;
+}
+function eventsSnapshotFor(role){
+ const baseRaw=localStorage.getItem(STORE),prefix=STORE+':'+role+':',prev=roleEventsCache[role];
+ let match=!!prev&&prev.baseRaw===baseRaw;
+ const rawMap=new Map();
+ for(let i=0;i<localStorage.length;i++){
+  const k=localStorage.key(i);if(!k?.startsWith(prefix))continue;
+  const raw=localStorage.getItem(k);
+  rawMap.set(k,raw);
+  if(match&&prev.rawMap.get(k)!==raw)match=false;
+ }
+ if(match&&rawMap.size===prev.rawMap.size)return prev;
+ const baseObj=baseRaw?(()=>{try{return JSON.parse(baseRaw)}catch{return null}})():null;
+ const map={...(baseObj?.[role]||{})};
+ for(const [k,raw] of rawMap){const ev=readEventCached(k,raw);if(ev)map[ev.id]=ev}
+ const configs=Object.values(map).filter(e=>e.kind==='raidConfig'&&validEvent(e));
+ const snap={baseRaw,rawMap,map,configs,rev:++storeRev};
+ roleEventsCache[role]=snap;profileCache[role]=null;roleConfigCache[role]=null;raidBalanceCache.clear();
+ return snap;
+}
+function eventsFor(role){return ROLES.includes(role)?eventsSnapshotFor(role).map:{}}
+function configUpdates(role){return ROLES.includes(role)?eventsSnapshotFor(role).configs:[]}
 function defaultRoleConfigPatch(role){
  const def=DEFAULT_CHILD_CONFIG[role]||DEFAULT_CHILD_CONFIG.dohu,stage=recommendedAgeStage(role);
  return {...def,stage,level:stageToLegacyLevel(stage),questionTypes:defaultQuestionTypes(role,stage)};
 }
 function roleConfig(role){
- const rawCfg=read(SETTINGS,{}),def=DEFAULT_CHILD_CONFIG[role]||DEFAULT_CHILD_CONFIG.dohu,recStage=recommendedAgeStage(role);
+ const settingsRaw=localStorage.getItem(SETTINGS),recStage=recommendedAgeStage(role);
+ const snap=ROLES.includes(role)?eventsSnapshotFor(role):{rev:0,configs:[]};
+ const hit=roleConfigCache[role];
+ if(hit&&hit.settingsRaw===settingsRaw&&hit.rev===snap.rev&&hit.recStage===recStage)return hit.val;
+ const rawCfg=read(SETTINGS,{}),def=DEFAULT_CHILD_CONFIG[role]||DEFAULT_CHILD_CONFIG.dohu;
  const d=rawCfg?.difficulty?.[role],t=rawCfg?.tuning?.[role],migrated=!!rawCfg?.v130TuningMigrated?.[role];
  const out={...def,stage:recStage,level:stageToLegacyLevel(recStage),questionTypes:defaultQuestionTypes(role,recStage),typeOverrides:{},raidBalance:{solo:{...RAID_BALANCE_DEFAULTS.solo},cooperative:{...RAID_BALANCE_DEFAULTS.cooperative}}};
  out.recommendedStage=recStage;out.hasExplicitStage=false;out.hasExplicitLevel=false;
@@ -287,6 +328,7 @@ function roleConfig(role){
   });
  }
  if(!out.questionTypes.length)out.questionTypes=defaultQuestionTypes(role,out.stage);
+ roleConfigCache[role]={settingsRaw,rev:snap.rev,recStage,val:out};
  return out;
 }
 function roleStage(role){return roleConfig(role).stage}
@@ -307,17 +349,22 @@ function effectiveTypeConfig(role,typeKey,cfg=roleConfig(role)){
 function effectiveRaidBalance(mode='cooperative',roles=ROLES){
  const m=mode==='solo'?'solo':'cooperative',list=(roles||[]).filter(r=>ROLES.includes(r));
  if(!list.length)return {...RAID_BALANCE_DEFAULTS[m]};
+ const snaps=list.map(r=>[r,eventsSnapshotFor(r)]);
+ const cacheKey=m+'|'+snaps.map(([r,s])=>r+':'+s.rev).join(',');
+ if(raidBalanceCache.has(cacheKey))return {...raidBalanceCache.get(cacheKey)};
  const latest={};const out={...RAID_BALANCE_DEFAULTS[m]};
  const newer=(prev,e)=>!prev||e.at>prev.at||(e.at===prev.at&&e.id>prev.id);
- for(const r of list){
-  for(const e of configUpdates(r)){
+ for(const [,snap] of snaps){
+  for(const e of snap.configs){
    const entry=e.config?.raidBalance?.[m];if(!entry)continue;
    for(const [k,v] of Object.entries(entry)){
     if(RAID_BALANCE_LIMITS[k]&&newer(latest[k],e)){latest[k]=e;out[k]=v}
    }
   }
  }
- return cleanRaidBalanceMode(out);
+ const res=cleanRaidBalanceMode(out);
+ raidBalanceCache.set(cacheKey,res);
+ return {...res};
 }
 function setRoleConfig(role,patch){
  if(!ROLES.includes(role)||!validConfigPatch(patch))throw Error('학습 설정을 확인해 주세요.');
@@ -334,8 +381,8 @@ function enabledQuestionTypes(role,config=roleConfig(role)){
  return config.subject==='mixed'||!selected.length?all:selected;
 }
 function counterScaleFor(roles){const list=(roles||[]).filter(r=>ROLES.includes(r));if(!list.length)return 1.4;return list.reduce((s,r)=>s+roleTuning(r).counterScale,0)/list.length}
-function events(){const d=read(STORE,{dohu:{},minhu:{}});for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(!k?.startsWith(STORE+':'))continue;const role=k.split(':')[1];if(!ROLES.includes(role))continue;const ev=read(k,null);if(validEvent(ev)){d[role]||={};d[role][ev.id]=ev}}return d}
-function merge(role,incoming){if(!ROLES.includes(role))throw Error('잘못된 프로필');for(const ev of incoming){if(!validEvent(ev))continue;const k=STORE+':'+role+':'+ev.id;if(localStorage.getItem(k)===null)localStorage.setItem(k,JSON.stringify(ev))}}
+function events(){return {dohu:eventsFor('dohu'),minhu:eventsFor('minhu')}}
+function merge(role,incoming){if(!ROLES.includes(role))throw Error('잘못된 프로필');let wrote=false;for(const ev of incoming){if(!validEvent(ev))continue;const k=STORE+':'+role+':'+ev.id;if(localStorage.getItem(k)===null){localStorage.setItem(k,JSON.stringify(ev));wrote=true}}if(wrote)invalidateRoleCache(role)}
 const STUDY_LOG='familyRaidStudyLogV1';
 function validStudyStat(x){
  if(!x||typeof x!=='object')return false;
@@ -397,7 +444,7 @@ function validEvent(e){if(!e||typeof e.id!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.
  if(e.kind==='raidConfig')return Number.isSafeInteger(e.at)&&e.at>=0&&validConfigPatch(e.config);
  if(e.kind==='study')return ['solo','cooperative'].includes(e.mode)&&(e.v===undefined||(Number.isInteger(e.v)&&e.v>=100&&e.v<=9999))&&Array.isArray(e.stats)&&e.stats.length>=1&&e.stats.length<=128&&e.stats.every(validStudyStat);
  return false}
-function addEvent(role,kind,fields,id=uid()){const at=fields?.at!==undefined?fields.at:(['upgrade','evolve','raidEvolve','awaken','train','chestOpen','keySpend'].includes(kind)?Object.values(events()[role]||{}).reduce((n,x)=>Math.max(n,x.at+1),Date.now()):Date.now());const e={id,at,kind,...fields};if(!validEvent(e))throw Error('저장할 기록이 올바르지 않아요.');merge(role,[e]);scheduleSync(role,kind==='raidConfig'?'config':'push');return e}
+function addEvent(role,kind,fields,id=uid()){const at=fields?.at!==undefined?fields.at:(['upgrade','evolve','raidEvolve','awaken','train','chestOpen','keySpend'].includes(kind)?Object.values(eventsFor(role)).reduce((n,x)=>Math.max(n,x.at+1),Date.now()):Date.now());const e={id,at,kind,...fields};if(!validEvent(e))throw Error('저장할 기록이 올바르지 않아요.');merge(role,[e]);scheduleSync(role,kind==='raidConfig'?'config':'push');return e}
 const SECRET_ROOM_KEY_COST=10,SECRET_KEY_DROP_GENERAL=0.25,SECRET_KEY_DROP_RAID=0.40;
 function localDateKey(ts=Date.now()){const d=new Date(ts);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 const ROSTER_ROUTES=['raid','writing','silhouette','evolved'];
@@ -463,10 +510,27 @@ function project(list,role='dohu'){
   studyRecent.push({id:e.id,at:e.at,mode:e.mode,v:e.v||null,n:sn,ok:sok,sk:ssk,w:sw,ms:sms,re:sre,eu:seu});
   studyAllEvents.push({id:e.id,at:e.at,mode:e.mode,v:e.v||null,stats:e.stats});
  }}
+ const byTypeStage=new Map();
+ for(let i=studyAllEvents.length-1;i>=0;i--){
+  const ev=studyAllEvents[i];if(!(Number(ev.v)>=131))continue;
+  const seenKeys=new Set();
+  for(const x of ev.stats||[]){
+   if(!isValidStage(x.st))continue;
+   const nk=normalizeTypeKey(x.k),key=nk+'|'+x.st;
+   let acc=byTypeStage.get(key);
+   if(acc?.locked)continue;
+   if(!acc){acc={valid:0,ok:0,sk:0,w:0,re:0,eu:0,ms:0,budgetMsSum:0,locked:false};byTypeStage.set(key,acc)}
+   const spec=QUESTION_CATALOG[nk],budgets=spec?.speedBudgetSec||{choice:10,hand:16,trace:18};
+   const v=Math.max(0,x.n-(x.sk||0)),mk=x.h===2?'trace':x.h===1?'hand':'choice';
+   acc.valid+=v;acc.ok+=x.ok;acc.sk+=(x.sk||0);acc.w+=x.w;acc.re+=(x.re||0);acc.eu+=(x.eu||0);acc.ms+=x.ms;acc.budgetMsSum+=v*((budgets[mk]||12)*1000);
+   seenKeys.add(key);
+  }
+  for(const key of seenKeys){const acc=byTypeStage.get(key);if(acc&&acc.valid>=20)acc.locked=true}
+ }
  const r20Agg=makeStudyAgg(),r20Slice=studyAllEvents.slice(-20);
  for(const ev of r20Slice)for(const st of ev.stats)addStatToAgg(r20Agg,st);
  const byVersion={};for(const [k,a] of byVer)byVersion[k]=finalizeAgg(a);
- const study={sessions:studySessions,soloSessions,coopSessions,unrecordedCount,...finalizeAgg(allAgg),byVersion,currentVersion:{sessions:studyAllEvents.filter(ev=>Number(ev.v)===APP_VERSION).length,...finalizeAgg(curAgg)},recent20:{sessions:r20Slice.length,...finalizeAgg(r20Agg)},recent:studyRecent.slice(-12),allEvents:studyAllEvents};
+ const study={sessions:studySessions,soloSessions,coopSessions,unrecordedCount,...finalizeAgg(allAgg),byVersion,byTypeStage,currentVersion:{sessions:studyAllEvents.filter(ev=>Number(ev.v)===APP_VERSION).length,...finalizeAgg(curAgg)},recent20:{sessions:r20Slice.length,...finalizeAgg(r20Agg)},recent:studyRecent.slice(-12),allEvents:studyAllEvents};
  const unopenedChests=[...chestsGranted.values()].filter(c=>!chestsOpened.has(c.id)).sort((a,b)=>a.level-b.level||a.id.localeCompare(b.id));
  return {xp,wins,items,keys,lastPlayedAt,...trainerProgress(oldXp,newXp),avatar:cleanAvatar(role,avatar),unopenedChests,openedChestCount:chestsOpened.size,unlockedCosmetics:[...unlockedCosmetics],study,roster:[...map.values()].filter(m=>totalOf(m)>0).map(m=>{const count=totalOf(m),specialCount=Math.min(count,m.specialCount||0),normalCount=Math.max(0,count-specialCount);return {...m,count,specialCount,normalCount,hasSpecial:specialCount>0,awakened:!!m.awakened,monLevel:monLevelOf(m.monXp)}}).sort((a,b)=>a.id-b.id)}
 }
@@ -489,9 +553,16 @@ function openTreasureChest(role,chestId){
   return {chestId,level:chest.level,special:!!chest.special,items:bonusItems,cosmetic};
  }catch(e){console.warn('Chest open failed',e);return null}
 }
-const profile=role=>project(events()[role],role);
+function profile(role){
+ if(!ROLES.includes(role))return project({},role);
+ const snap=eventsSnapshotFor(role),hit=profileCache[role];
+ if(hit&&hit.rev===snap.rev)return hit.val;
+ const val=project(snap.map,role);
+ profileCache[role]={rev:snap.rev,val};
+ return val;
+}
 function legacyItems(){const items=[];for(const route of ['writing','silhouette'])for(const m of getCatchCollection(route)){if(validMon(m)&&Number.isSafeInteger(m.count)&&m.count>0)items.push({...cleanMon(m),route,count:m.count})}return items}
-function importedHere(role){const mark=settings().imported[role];return mark===true?Object.values(events()[role]||{}).some(e=>e.kind==='import'&&e.items.length):!!mark}
+function importedHere(role){const mark=settings().imported[role];return mark===true?Object.values(eventsFor(role)).some(e=>e.kind==='import'&&e.items.length):!!mark}
 function importLegacy(role){const cfg=settings();if(importedHere(role))throw Error('이 기기에서 이미 가져왔어요.');const items=legacyItems();if(!items.length)throw Error('이 기기에 기존 포획 기록이 없어요. 포켓몬을 잡은 원래 기기에서 가져오기를 실행하세요.');
  const e=addEvent(role,'import',{items});cfg.imported[role]=e.id;saveSettings(cfg);return {species:new Set(items.map(m=>m.id)).size,total:items.reduce((n,m)=>n+m.count,0)}}
 function importExisting(role){const cfg=settings();const other=ROLES.find(r=>r!==role);if(importedHere(other)&&!importedHere(role))throw Error('이 기기의 공용 기록은 이미 '+NAMES[other]+'에게 이전했어요. 원본은 기존 기록·백업에 남아 있어요.');let result={species:0,total:0};if(!importedHere(role)&&legacyItems().length)result=importLegacy(role);const now=settings();if(!now.itemImported?.[role]){const writing=getCatchItems('writing'),silhouette=getCatchItems('silhouette');if(writing||silhouette)addEvent(role,'itemImport',{writing,silhouette});now.itemImported={...now.itemImported,[role]:true};saveSettings(now)}return result}
@@ -516,8 +587,7 @@ function spendTeamKeys(cost=SECRET_ROOM_KEY_COST,roomId=uid()){
  }catch(e){console.warn('Key spend failed',e);return null}
 }
 function captureFor(role,id,name,route,reward=false,special=null,keyDrop=null){try{const isSpecial=typeof special==='boolean'?special:Math.random()<0.03,gotKey=typeof keyDrop==='boolean'?keyDrop:Math.random()<SECRET_KEY_DROP_GENERAL;addEvent(role,'caught',{mon:{id,name},route,xp:0,reward:!!reward,...(isSpecial?{special:true}:{}),...(gotKey?{key:true}:{})});return {saved:true,reward:!!reward,special:isSpecial,key:gotKey}}catch(e){console.warn(e);return {saved:false,reward:false,special:false,key:false}}}
-function spendFor(role){if(itemsFor(role)<1)return false;try{const at=Object.values(events()[role]||{}).reduce((n,e)=>Math.max(n,e.at+1),Date.now());addEvent(role,'itemSpend',{at});return true}catch{return false}}
-function routeLabel(m){return ['손글씨 '+m.writing,'그림자 '+m.silhouette,'레이드 '+m.raid,...(m.evolved?['진화 '+m.evolved]:[])].join(' · ')}
+function spendFor(role){if(itemsFor(role)<1)return false;try{const at=Object.values(eventsFor(role)).reduce((n,e)=>Math.max(n,e.at+1),Date.now());addEvent(role,'itemSpend',{at});return true}catch{return false}}
 function legacyCaught(id,name,route){try{const role=settings().active;if(ROLES.includes(role)&&importedHere(role))addEvent(role,'caught',{mon:{id,name},route,xp:0})}catch(e){console.warn('Raid profile record not saved',e)}}
 function legacyEvolved(from,target,route){try{const role=settings().active;if(ROLES.includes(role)&&importedHere(role))addEvent(role,'evolve',{from,mon:cleanMon(target),route,cost:target.mega?4:2})}catch(e){console.warn('Raid profile evolution not saved',e)}}
 const codeText=raw=>String(raw||'').toUpperCase().replace(/[\s-]/g,'');
@@ -569,14 +639,14 @@ function sync(role,mode='full'){
   // uploading it. Later writes are sent directly without any KV list/read.
   full=!pushOnly&&(!auto||!meta.initialized||now>=meta.nextPull);syncModes[role]=full?'full':'push';if(full)syncFullRuns[role]=(syncFullRuns[role]||0)+1;
   const acked=new Set(meta.acked);
-  let local=Object.values(events()[role]||{}).filter(e=>!acked.has(e.id));
+  let local=Object.values(eventsFor(role)).filter(e=>!acked.has(e.id));
   if(!full&&!local.length){
    if(!pushOnly&&syncState[role]==='연결 안 됨'){syncState[role]='연결됨 · 다음 자동 조회 대기';refreshSync()}
    return true
   }
   syncState[role]=full?'동기화 중…':'새 기록 저장 중…';refreshSync();
   if(full){
-   let cursor='';const before=events()[role]||{};
+   let cursor='';const before=eventsFor(role);
    do{
     assertConnection();const r=await req('pull',{key:lookup,cursor});assertConnection();
     if(!Array.isArray(r.events))throw Error('서버 응답을 확인해 주세요.');
@@ -585,7 +655,7 @@ function sync(role,mode='full'){
    }while(cursor);
    meta.initialized=true;meta.lastPull=Date.now();meta.lastPages=pages;meta.nextPull=meta.lastPull+nextPullDelay(pages);
    meta.acked=[...acked];saveSyncMeta(role,meta);
-   local=Object.values(events()[role]||{}).filter(e=>!acked.has(e.id))
+   local=Object.values(eventsFor(role)).filter(e=>!acked.has(e.id))
   }
   let sent=0;
   for(let i=0;i<local.length;){
@@ -1644,16 +1714,21 @@ function studyInputLabel(h){return h===2?'따라 쓰기':h===1?'손글씨':'선�
 function studyStatus(b){const valid=Math.max(0,b.n-(b.sk||0)),acc=valid?b.ok/valid:0,avgSec=valid?b.ms/valid/1000:0,avgW=valid?b.w/valid:0;if(!valid)return ['ok','넘김 위주'];if(acc<0.65||avgW>=0.9||avgSec>=16)return ['hard','어려움'];if(acc>=0.88&&avgW<=0.2&&avgSec<=7.5)return ['easy','쉬움'];return ['ok','적정']}
 function recommendTypeStage(role,typeKey,stage,studyObj=profile(role).study){
  const nk=normalizeTypeKey(typeKey),spec=QUESTION_CATALOG[nk];if(!spec||!isValidStage(stage))return {ready:false,status:'hold',action:'hold',currentStage:stage,targetStage:stage,valid:0,ok:0,sk:0,w:0,re:0,eu:0,acc:0,avgSec:0,reason:'유형 정보를 확인하지 못했어요.'};
- const eventsList=(studyObj?.allEvents||[]).filter(ev=>Number(ev.v)>=131).slice().reverse();
  let valid=0,ok=0,sk=0,w=0,re=0,eu=0,ms=0,budgetMsSum=0;
- const budgets=spec.speedBudgetSec||{choice:10,hand:16,trace:18};
- for(const ev of eventsList){
-  for(const x of ev.stats||[]){
-   if(normalizeTypeKey(x.k)!==nk||x.st!==stage)continue;
-   const v=Math.max(0,x.n-(x.sk||0)),mk=x.h===2?'trace':x.h===1?'hand':'choice';
-   valid+=v;ok+=x.ok;sk+=(x.sk||0);w+=x.w;re+=(x.re||0);eu+=(x.eu||0);ms+=x.ms;budgetMsSum+=v*((budgets[mk]||12)*1000);
+ if(studyObj?.byTypeStage instanceof Map){
+  const hit=studyObj.byTypeStage.get(nk+'|'+stage);
+  if(hit){valid=hit.valid;ok=hit.ok;sk=hit.sk;w=hit.w;re=hit.re;eu=hit.eu;ms=hit.ms;budgetMsSum=hit.budgetMsSum}
+ }else{
+  const eventsList=(studyObj?.allEvents||[]).filter(ev=>Number(ev.v)>=131).slice().reverse();
+  const budgets=spec.speedBudgetSec||{choice:10,hand:16,trace:18};
+  for(const ev of eventsList){
+   for(const x of ev.stats||[]){
+    if(normalizeTypeKey(x.k)!==nk||x.st!==stage)continue;
+    const v=Math.max(0,x.n-(x.sk||0)),mk=x.h===2?'trace':x.h===1?'hand':'choice';
+    valid+=v;ok+=x.ok;sk+=(x.sk||0);w+=x.w;re+=(x.re||0);eu+=(x.eu||0);ms+=x.ms;budgetMsSum+=v*((budgets[mk]||12)*1000);
+   }
+   if(valid>=20)break;
   }
-  if(valid>=20)break;
  }
  if(valid<20)return {ready:false,status:'hold',action:'hold',currentStage:stage,targetStage:stage,valid,ok,sk,w,re,eu,acc:valid?ok/valid:0,avgSec:valid?ms/valid/1000:0,reason:'유효 표본 부족 ('+valid+'/20문제, V131+ 동일 난이도·건너뛰기 제외)'};
  const acc=ok/valid,avgMs=ms/valid,avgSec=avgMs/1000,budgetSec=(budgetMsSum/valid)/1000,recogTotal=re+eu;
@@ -1714,7 +1789,7 @@ function studyCsv(role){
  return '\uFEFF'+lines.join('\n');
 }
 function raidQuestionSpeech(q,useHand,useTrace=false){
- if(useTrace||q.directTrace)return {text:'회색 글자를 천천히 따라 써 보세요.',lang:'ko-KR'};
+ if(useTrace||q.directTrace)return {text:q.typeKey==='english:next'?(q.title?.includes('앞')?'앞 알파벳을 회색 글자 위로 따라 써 보세요.':'다음 알파벳을 회색 글자 위로 따라 써 보세요.'):'회색 글자를 천천히 따라 써 보세요.',lang:'ko-KR'};
  if(useHand&&q.copyModel)return {text:'위에 있는 예시 글자를 보고 똑같이 써 보세요.',lang:'ko-KR'};
  let text=q.prompt||q.listen,lang=q.prompt?'ko-KR':q.lang||'ko-KR';
  if(q.typeKey==='english:next'){if(q.title.includes('앞'))text=useHand?(q.upperTrace?'앞 알파벳을 대문자로 써 보세요.':'앞 알파벳을 소문자로 써 보세요.'):'빈칸에 들어갈 앞 알파벳을 찾아요.';else text=useHand?(q.upperTrace?'다음 알파벳을 대문자로 써 보세요.':'다음 알파벳을 소문자로 써 보세요.'):'다음 알파벳을 찾아요.';lang='ko-KR'}
@@ -1804,7 +1879,7 @@ function independentScroll(host){
 function openRoot(){if(root)return false;root=$r('div','familyRaid');root.setAttribute('role','dialog');document.body.append(root);lockZoom();independentScroll(root);session++;return true}
 function open(){if(parentMode()){openSettings();return}if(!openRoot())return;root.setAttribute('aria-label',raidTitle());settingsBack=null;resetRaidSelection();if(!raidRoles().length){requestSettings(renderLobby);return}renderLobby();raidRoles().forEach(scheduleSync)}
 function openCollection(role){if(!role&&activeRole())role=activeRole();if(!root&&!openRoot())return;root.setAttribute('aria-label','아이별 통합 포획 목록');renderCollection(ROLES.includes(role)?role:null);autoSyncRoles().forEach(scheduleSync)}
-function close(){if(battle&&battle.phase==='battle')flushStudy(battle);stopRaidAiChecks();parentUnlocked=false;session++;traitObserver?.disconnect();traitObserver=null;ready={};rosterScroll={};resetPaneState();stopAttacks();battle=null;root?.remove();root=null;busy=false;previewBusy=false;const meta=document.querySelector('meta[name="viewport"]');if(meta&&oldViewport!==null)meta.content=oldViewport;oldViewport=null;if(!stopRaidSpeech())window.speechSynthesis?.cancel()}
+function close(){if(battle&&battle.phase==='battle')flushStudy(battle);stopRaidAiChecks();parentUnlocked=false;session++;traitObserver?.disconnect();traitObserver=null;ready={};rosterScroll={};resetPaneState();stopAttacks();clearFxArtifacts();battle=null;root?.remove();root=null;busy=false;previewBusy=false;const meta=document.querySelector('meta[name="viewport"]');if(meta&&oldViewport!==null)meta.content=oldViewport;oldViewport=null;if(!stopRaidSpeech())window.speechSynthesis?.cancel()}
 function monXpBar(m){const part=(Number(m.monXp)||0)%80,bar=$r('div','raidMonXpBar'),fill=$r('div','raidMonXpFill'),label=$r('span','raidMonXpText',part+'/80');fill.style.width=(100*part/80)+'%';bar.append(fill,label);return bar}
 function applyMonVisualClasses(el,m){const tier=monVisualTier(m.monLevel||1);if(tier>=5)el.classList.add('monTier5');if(tier>=10)el.classList.add('monTier10');if(tier>=15)el.classList.add('monTier15');if(tier>=20)el.classList.add('monTier20');if(tier>=30)el.classList.add('monTier30');if(m.hasSpecial||m.specialCount>0)el.classList.add('raidSpecialMon')}
 function buildCollectionBody(role,onBack,onEvolve,onRefresh){
@@ -2617,75 +2692,89 @@ function renderSettings(){if(!root||!parentUnlocked)return;const body=shell('기
   },'raidPrimary');
   bulkRecBtn.dataset.applyAllRecs=role;typePanel.append(bulkRecBtn);
  }
- const checks=[];
  const statsByType={};for(const bk of p.study.buckets||[]){statsByType[bk.k]||={n:0,ok:0,sk:0,w:0,ms:0};const s=statsByType[bk.k];s.n+=bk.n;s.ok+=bk.ok;s.sk+=bk.sk;s.w+=bk.w;s.ms+=bk.ms}
  for(const [sub,label] of Object.entries(SUBJECT_NAMES)){
   const subTypes=[...STUDY_TYPE_KEYS].filter(k=>QUESTION_CATALOG[k].subject===sub);
   const enabledCount=subTypes.filter(k=>effectiveTypeConfig(role,k,curCfg)?.enabled).length;
   const acc=$r('details','raidSubjectAccordion');acc.dataset.subjectAccordion=role+':'+sub;
-  acc.append($r('summary','',label+' ('+enabledCount+'/'+subTypes.length+'개 사용 중)'));
+  const accSummary=$r('summary','',label+' ('+enabledCount+'/'+subTypes.length+'개 사용 중)');
   const listWrap=$r('div','raidTypeDetailList');
-  for(const k of subTypes){
-   const eff=effectiveTypeConfig(role,k,curCfg),spec=eff.spec,rec=recommendTypeStage(role,k,eff.stage,p.study),stInfo=statsByType[k];
-   const row=$r('div','raidTypeDetailCard');row.dataset.typeRow=role+':'+k;
-   const head=$r('div','raidTypeDetailHead');
-   const lb=$r('label','raidTypeCheck'),ck=$r('input');ck.type='checkbox';ck.checked=eff.enabled;ck.dataset.typeRole=role;ck.dataset.questionType=k;checks.push(ck);
-   ck.onchange=()=>{const list=checks.filter(x=>x.checked).map(x=>x.dataset.questionType);if(!list.length){ck.checked=true;alert('한 가지 이상의 문제 유형을 선택해 주세요.');return}update({questionTypes:list,typeOverrides:{[k]:{enabled:ck.checked}}})};
-   lb.append(ck,$r('strong','',spec.name));
-   const applied=$r('span','raidTypeAppliedBadge','적용 '+eff.stage+(eff.stageIsOverride?' (개별)':' (전체)'));applied.dataset.typeApplied=role;applied.dataset.questionType=k;
-   head.append(lb,applied);row.append(head);
-   row.append($r('small','raidTypeMeta',spec.curriculum+' · 지원 '+spec.minStage+'~'+spec.maxStage+' · '+spec.stageDesc));
-   const ctrls=$r('div','raidTypeControls');
-   const stSel=$r('select');stSel.dataset.typeStage=role;stSel.dataset.questionType=k;
-   const follow=$r('option','','전체 기본('+curCfg.stage+') 따르기');follow.value='';stSel.append(follow);
-   for(const s of CURRICULUM_STAGES){if(!stageInRange(s.id,[spec.minStage,spec.maxStage]))continue;const op=$r('option','',s.id+' ('+stageLabel(s.id)+')');op.value=s.id;stSel.append(op)}
-   stSel.value=eff.stageIsOverride?eff.stage:'';
-   stSel.onchange=()=>{update({typeOverrides:{[k]:{stage:stSel.value||null}}});if(root&&parentUnlocked)renderSettings()};
-   const wtSel=$r('select');wtSel.dataset.typeWeight=role;wtSel.dataset.questionType=k;
-   for(const [wv,wl] of [[50,'낮음 0.5×'],[100,'보통 1×'],[150,'자주 1.5×'],[200,'많이 2×'],[300,'집중 3×']]){const op=$r('option','',wl);op.value=String(wv);wtSel.append(op)}
-   wtSel.value=String(eff.weight);
-   wtSel.onchange=()=>update({typeOverrides:{[k]:{weight:Number(wtSel.value)}}});
-   const stW=$r('label','raidMiniField');stW.append($r('span','','난이도'),stSel);
-   const wtW=$r('label','raidMiniField');wtW.append($r('span','','출제 비중'),wtSel);
-   ctrls.append(stW,wtW);
-   if(spec.inputModes.includes('hand')||spec.inputModes.includes('trace')){
-    const imSel=$r('select');imSel.dataset.typeInputMode=role;imSel.dataset.questionType=k;
-    for(const [iv,il] of [['','전체 설정 따르기'],['choice','선택·키패드만'],['guided','단계별 쓰기·따라쓰기'],['hand','협동 손글씨 우선']]){const op=$r('option','',il);op.value=iv;imSel.append(op)}
-    imSel.value=eff.inputMode||'';
-    imSel.onchange=()=>update({typeOverrides:{[k]:{inputMode:imSel.value||null}}});
-    const imw=$r('label','raidMiniField');imw.append($r('span','','입력 방식'),imSel);ctrls.append(imw);
+  acc.append(accSummary,listWrap);
+  const populateSubjectAccordion=()=>{
+   if(acc.dataset.populated==='1')return;
+   acc.dataset.populated='1';
+   const liveCfg=roleConfig(role);
+   for(const k of subTypes){
+    const eff=effectiveTypeConfig(role,k,liveCfg),spec=eff.spec,rec=recommendTypeStage(role,k,eff.stage,p.study),stInfo=statsByType[k];
+    const row=$r('div','raidTypeDetailCard');row.dataset.typeRow=role+':'+k;
+    const head=$r('div','raidTypeDetailHead');
+    const lb=$r('label','raidTypeCheck'),ck=$r('input');ck.type='checkbox';ck.checked=eff.enabled;ck.dataset.typeRole=role;ck.dataset.questionType=k;
+    ck.onchange=()=>{
+     const nextSet=new Set((roleConfig(role).questionTypes||[]).map(normalizeTypeKey).filter(x=>STUDY_TYPE_KEYS.has(x)));
+     if(ck.checked)nextSet.add(k);else nextSet.delete(k);
+     if(!nextSet.size){ck.checked=true;alert('한 가지 이상의 문제 유형을 선택해 주세요.');return}
+     const cnt=subTypes.filter(x=>nextSet.has(x)).length;
+     accSummary.textContent=label+' ('+cnt+'/'+subTypes.length+'개 사용 중)';
+     update({questionTypes:[...nextSet],typeOverrides:{[k]:{enabled:ck.checked}}});
+    };
+    lb.append(ck,$r('strong','',spec.name));
+    const applied=$r('span','raidTypeAppliedBadge','적용 '+eff.stage+(eff.stageIsOverride?' (개별)':' (전체)'));applied.dataset.typeApplied=role;applied.dataset.questionType=k;
+    head.append(lb,applied);row.append(head);
+    row.append($r('small','raidTypeMeta',spec.curriculum+' · 지원 '+spec.minStage+'~'+spec.maxStage+' · '+spec.stageDesc));
+    const ctrls=$r('div','raidTypeControls');
+    const stSel=$r('select');stSel.dataset.typeStage=role;stSel.dataset.questionType=k;
+    const follow=$r('option','','전체 기본('+liveCfg.stage+') 따르기');follow.value='';stSel.append(follow);
+    for(const s of CURRICULUM_STAGES){if(!stageInRange(s.id,[spec.minStage,spec.maxStage]))continue;const op=$r('option','',s.id+' ('+stageLabel(s.id)+')');op.value=s.id;stSel.append(op)}
+    stSel.value=eff.stageIsOverride?eff.stage:'';
+    stSel.onchange=()=>{update({typeOverrides:{[k]:{stage:stSel.value||null}}});if(root&&parentUnlocked)renderSettings()};
+    const wtSel=$r('select');wtSel.dataset.typeWeight=role;wtSel.dataset.questionType=k;
+    for(const [wv,wl] of [[50,'낮음 0.5×'],[100,'보통 1×'],[150,'자주 1.5×'],[200,'많이 2×'],[300,'집중 3×']]){const op=$r('option','',wl);op.value=String(wv);wtSel.append(op)}
+    wtSel.value=String(eff.weight);
+    wtSel.onchange=()=>update({typeOverrides:{[k]:{weight:Number(wtSel.value)}}});
+    const stW=$r('label','raidMiniField');stW.append($r('span','','난이도'),stSel);
+    const wtW=$r('label','raidMiniField');wtW.append($r('span','','출제 비중'),wtSel);
+    ctrls.append(stW,wtW);
+    if(spec.inputModes.includes('hand')||spec.inputModes.includes('trace')){
+     const imSel=$r('select');imSel.dataset.typeInputMode=role;imSel.dataset.questionType=k;
+     for(const [iv,il] of [['','전체 설정 따르기'],['choice','선택·키패드만'],['guided','단계별 쓰기·따라쓰기'],['hand','협동 손글씨 우선']]){const op=$r('option','',il);op.value=iv;imSel.append(op)}
+     imSel.value=eff.inputMode||'';
+     imSel.onchange=()=>update({typeOverrides:{[k]:{inputMode:imSel.value||null}}});
+     const imw=$r('label','raidMiniField');imw.append($r('span','','입력 방식'),imSel);ctrls.append(imw);
+    }
+    if(spec.inputModes.includes('hand')){
+     const hSel=$r('select');hSel.dataset.typeHand=role;hSel.dataset.questionType=k;
+     const hDef=$r('option','','전체('+liveCfg.handRatio+'%)');hDef.value='';hSel.append(hDef);
+     for(const hv of [0,20,35,50,70,100]){const op=$r('option','',hv+'%');op.value=String(hv);hSel.append(op)}
+     hSel.value=eff.handIsOverride?String(eff.handRatio):'';
+     hSel.onchange=()=>update({typeOverrides:{[k]:{handRatio:hSel.value===''?null:Number(hSel.value)}}});
+     const hw=$r('label','raidMiniField');hw.append($r('span','','손글씨'),hSel);ctrls.append(hw);
+    }
+    if(spec.inputModes.includes('trace')){
+     const tSel=$r('select');tSel.dataset.typeTrace=role;tSel.dataset.questionType=k;
+     const tDef=$r('option','','전체('+liveCfg.traceRatio+'%)');tDef.value='';tSel.append(tDef);
+     for(const tv of [0,15,30,50,100]){const op=$r('option','',tv+'%');op.value=String(tv);tSel.append(op)}
+     tSel.value=eff.traceIsOverride?String(eff.traceRatio):'';
+     tSel.onchange=()=>update({typeOverrides:{[k]:{traceRatio:tSel.value===''?null:Number(tSel.value)}}});
+     const tw=$r('label','raidMiniField');tw.append($r('span','','따라쓰기'),tSel);ctrls.append(tw);
+    }
+    row.append(ctrls);
+    const recBar=$r('div','raidTypeRecBar');
+    const recentTxt=stInfo&&stInfo.n?('누적 '+stInfo.n+'회 · 정답 '+stInfo.ok+' · 넘김 '+stInfo.sk):'풀이 기록 없음';
+    recBar.append($r('small','',recentTxt+' · '+rec.reason));
+    if(rec.ready&&rec.targetStage!==eff.stage){
+     const ab=button((rec.status==='up'?'▲ ':'▼ ')+rec.targetStage+' 승인 적용',()=>{update({typeOverrides:{[k]:{stage:rec.targetStage}}});if(root&&parentUnlocked)renderSettings()},'raidMiniBtn raidPrimary');
+     ab.dataset.applyTypeRec=role+':'+k;recBar.append(ab);
+    }
+    const pvBox=$r('div','raidPreviewBox');pvBox.hidden=true;
+    const pvBtn=button('👁 예시 미리 보기',()=>{pvBox.hidden=false;formatPreview(pvBox,previewQuestion(k,eff.stage,role))},'raidMiniBtn');
+    pvBtn.dataset.typePreviewBtn=role+':'+k;
+    recBar.append(pvBtn);row.append(recBar,pvBox);
+    listWrap.append(row);
    }
-   if(spec.inputModes.includes('hand')){
-    const hSel=$r('select');hSel.dataset.typeHand=role;hSel.dataset.questionType=k;
-    const hDef=$r('option','','전체('+curCfg.handRatio+'%)');hDef.value='';hSel.append(hDef);
-    for(const hv of [0,20,35,50,70,100]){const op=$r('option','',hv+'%');op.value=String(hv);hSel.append(op)}
-    hSel.value=eff.handIsOverride?String(eff.handRatio):'';
-    hSel.onchange=()=>update({typeOverrides:{[k]:{handRatio:hSel.value===''?null:Number(hSel.value)}}});
-    const hw=$r('label','raidMiniField');hw.append($r('span','','손글씨'),hSel);ctrls.append(hw);
-   }
-   if(spec.inputModes.includes('trace')){
-    const tSel=$r('select');tSel.dataset.typeTrace=role;tSel.dataset.questionType=k;
-    const tDef=$r('option','','전체('+curCfg.traceRatio+'%)');tDef.value='';tSel.append(tDef);
-    for(const tv of [0,15,30,50,100]){const op=$r('option','',tv+'%');op.value=String(tv);tSel.append(op)}
-    tSel.value=eff.traceIsOverride?String(eff.traceRatio):'';
-    tSel.onchange=()=>update({typeOverrides:{[k]:{traceRatio:tSel.value===''?null:Number(tSel.value)}}});
-    const tw=$r('label','raidMiniField');tw.append($r('span','','따라쓰기'),tSel);ctrls.append(tw);
-   }
-   row.append(ctrls);
-   const recBar=$r('div','raidTypeRecBar');
-   const recentTxt=stInfo&&stInfo.n?('누적 '+stInfo.n+'회 · 정답 '+stInfo.ok+' · 넘김 '+stInfo.sk):'풀이 기록 없음';
-   recBar.append($r('small','',recentTxt+' · '+rec.reason));
-   if(rec.ready&&rec.targetStage!==eff.stage){
-    const ab=button((rec.status==='up'?'▲ ':'▼ ')+rec.targetStage+' 승인 적용',()=>{update({typeOverrides:{[k]:{stage:rec.targetStage}}});if(root&&parentUnlocked)renderSettings()},'raidMiniBtn raidPrimary');
-    ab.dataset.applyTypeRec=role+':'+k;recBar.append(ab);
-   }
-   const pvBox=$r('div','raidPreviewBox');pvBox.hidden=true;
-   const pvBtn=button('👁 예시 미리 보기',()=>{pvBox.hidden=false;formatPreview(pvBox,previewQuestion(k,eff.stage,role))},'raidMiniBtn');
-   pvBtn.dataset.typePreviewBtn=role+':'+k;
-   recBar.append(pvBtn);row.append(recBar,pvBox);
-   listWrap.append(row);
-  }
-  acc.append(listWrap);typePanel.append(acc);
+  };
+  acc.ontoggle=()=>{if(acc.open&&acc.dataset.populated!=='1')populateSubjectAccordion()};
+  if(acc.open)populateSubjectAccordion();
+  typePanel.append(acc);
  }
  typePanel.append(button('기본 문제 유형으로 복원',()=>{const clearOv={};for(const k of STUDY_TYPE_KEYS)clearOv[k]={enabled:null};update({questionTypes:defaultQuestionTypes(role,curCfg.stage),typeOverrides:clearOv});if(root&&parentUnlocked)renderSettings()}));
  card.append(typePanel);
@@ -2996,14 +3085,18 @@ function awardTraining(won){
 const FX_COLORS={fire:'#ff702e',water:'#39c9ff',electric:'#ffe34a',grass:'#8af05a',ice:'#baf8ff',psychic:'#fa8dff',ghost:'#c49aff',dark:'#a0a0bd',fighting:'#ff9355',dragon:'#a8a0ff',fairy:'#ff9bd7',rock:'#d4bd80',ground:'#c59862',poison:'#c76bff',steel:'#dce8ff',flying:'#bcdefe',bug:'#c6ef6d',normal:'#fff9cf'};
 function fxNode(el,cls,text,x,y,color){const n=$r('div',cls,text);n.style.left=x+'px';n.style.top=y+'px';n.style.setProperty('--fx',color);el.append(n);return n}
 function center(el){const b=el.getBoundingClientRect();return {x:b.left+b.width/2,y:b.top+b.height/2}}
-function floatHit(target,color,text){if(!target?.isConnected||!root)return;const a=center(target),n=fxNode(root,'raidImpact',text,a.x,a.y,color);n.addEventListener('animationend',()=>n.remove(),{once:true});setTimeout(()=>n.remove(),900);target.animate?.([{transform:'translateX(0) scale(1)',filter:'brightness(1)'},{transform:'translateX(-9px) scale(.92)',filter:'brightness(2)'},{transform:'translateX(8px) scale(1.08)'},{transform:'translateX(0) scale(1)',filter:'brightness(1)'}],{duration:420});}
-function flyAttack(from,to,label,move,type,special,onImpact,extraFx=false){const current=battle,ticket=session,wait=620,color=FX_COLORS[type]||FX_COLORS.normal;const valid=()=>battle===current&&session===ticket&&current?.phase==='battle';if(root&&from?.isConnected&&to?.isConnected){const a=center(from),b=center(to),dx=b.x-a.x,dy=b.y-a.y;from.animate?.([{opacity:1},{opacity:.12},{opacity:.12},{opacity:1}],{duration:550});const ghost=from.cloneNode(false);ghost.className='raidLungeSprite';ghost.style.cssText='left:'+a.x+'px;top:'+a.y+'px;width:'+from.getBoundingClientRect().width+'px;height:'+from.getBoundingClientRect().height+'px;--dx:'+dx*.24+'px;--dy:'+dy*.24+'px';root.append(ghost);setTimeout(()=>ghost.remove(),560);const name=fxNode(root,'raidMoveName',move,a.x,a.y-35,color);const marks={fire:'🔥',water:'💧',electric:'⚡',grass:'🍃',ice:'❄',psychic:'✧',rock:'◆',ground:'◈',poison:'✦',ghost:'✺',flying:'➶',steel:'✶',fighting:'✸',dragon:'✹',fairy:'✧',bug:'✿',dark:'●',normal:'✦'};const shot=fxNode(root,'raidProjectile'+(special?' raidProjectileSpecial':'')+(extraFx?' raidProjectileTier10':''),(marks[type]||'✦')+' '+label,a.x,a.y,color);shot.style.setProperty('--dx',dx+'px');shot.style.setProperty('--dy',dy+'px');shot.addEventListener('animationend',()=>shot.remove(),{once:true});setTimeout(()=>{name.remove();shot.remove()},900)}setTimeout(()=>{if(valid())onImpact(color)},wait)}
+const fxTimers=new Set();
+function scheduleFxTimer(fn,ms){const id=setTimeout(()=>{fxTimers.delete(id);fn()},ms);fxTimers.add(id);return id}
+function clearFxTimers(){for(const id of fxTimers)clearTimeout(id);fxTimers.clear()}
+function clearFxArtifacts(){clearFxTimers();for(const sel of ['.raidImpact','.raidMoveName','.raidProjectile','.raidLungeSprite','.raidAiModalBackdrop'])root?.querySelectorAll?.(sel)?.forEach?.(el=>el.remove?.())}
+function floatHit(target,color,text){if(!target?.isConnected||!root)return;const a=center(target),n=fxNode(root,'raidImpact',text,a.x,a.y,color);n.addEventListener('animationend',()=>n.remove(),{once:true});scheduleFxTimer(()=>n.remove(),900);target.animate?.([{transform:'translateX(0) scale(1)',filter:'brightness(1)'},{transform:'translateX(-9px) scale(.92)',filter:'brightness(2)'},{transform:'translateX(8px) scale(1.08)'},{transform:'translateX(0) scale(1)',filter:'brightness(1)'}],{duration:420});}
+function flyAttack(from,to,label,move,type,special,onImpact,extraFx=false){const current=battle,ticket=session,wait=620,color=FX_COLORS[type]||FX_COLORS.normal;const valid=()=>battle===current&&session===ticket&&current?.phase==='battle';if(root&&from?.isConnected&&to?.isConnected){const a=center(from),b=center(to),dx=b.x-a.x,dy=b.y-a.y;from.animate?.([{opacity:1},{opacity:.12},{opacity:.12},{opacity:1}],{duration:550});const ghost=from.cloneNode(false);ghost.className='raidLungeSprite';ghost.style.cssText='left:'+a.x+'px;top:'+a.y+'px;width:'+from.getBoundingClientRect().width+'px;height:'+from.getBoundingClientRect().height+'px;--dx:'+dx*.24+'px;--dy:'+dy*.24+'px';root.append(ghost);scheduleFxTimer(()=>ghost.remove(),560);const name=fxNode(root,'raidMoveName',move,a.x,a.y-35,color);const marks={fire:'🔥',water:'💧',electric:'⚡',grass:'🍃',ice:'❄',psychic:'✧',rock:'◆',ground:'◈',poison:'✦',ghost:'✺',flying:'➶',steel:'✶',fighting:'✸',dragon:'✹',fairy:'✧',bug:'✿',dark:'●',normal:'✦'};const shot=fxNode(root,'raidProjectile'+(special?' raidProjectileSpecial':'')+(extraFx?' raidProjectileTier10':''),(marks[type]||'✦')+' '+label,a.x,a.y,color);shot.style.setProperty('--dx',dx+'px');shot.style.setProperty('--dy',dy+'px');shot.addEventListener('animationend',()=>shot.remove(),{once:true});scheduleFxTimer(()=>{name.remove();shot.remove()},900)}scheduleFxTimer(()=>{if(valid())onImpact(color)},wait)}
 function playerImage(role){return root?.querySelector('[data-player="'+role+'"] .raidPlayerHead .raidArt')}
 function bossImage(){return root?.querySelector('.raidBoss>.raidArt')}
 function updateLife(role){const p=battle.players[role],card=root?.querySelector('[data-player="'+role+'"]');if(card){card.querySelector('.raidPlayerHPFill').style.width=(100*p.hp/p.maxHp)+'%';card.querySelector('.raidPlayerHPText').textContent='♥ '+p.hp+'/'+p.maxHp;card.classList.toggle('raidLowHP',p.hp/p.maxHp<=.25)}}
 function bossAttack(){if(!battle||battle.phase!=='battle'||battle.finishing||battle.counterPending)return;const current=battle;current.counterPending=true;const t=battle.boss.types[battle.attackCount++%battle.boss.types.length],hits=[];let finished=0;const boss=root?.querySelector('.raidBossEffect');if(boss)boss.textContent=(types[t]||t)+' 반격!';const roles=battleRoles(),modeBal=current.modeBal||effectiveRaidBalance(current.mode||(roles.length===1?'solo':'cooperative'),roles),atkScale=(modeBal.bossAttackScale||1)*(current.secretRoom?1.08:1);for(const role of roles){const p=current.players[role],m=activeMon(role),mult=effectiveness(t,m.types),partyCount=p.party?.length||1,partyScale=partyCount>=3?1:partyCount===2?0.86:0.72,dmg=mult===0?0:Math.min(45,Math.max(1,Math.round(((current.boss.attack||9)+Math.min(3,Math.floor(current.attackCount/3)))*mult*partyScale*atkScale)));flyAttack(bossImage(),playerImage(role),'✦',(types[t]||t)+' 반격',t,false,color=>{if(current.finishing||current.hp===0)return;p.hp=Math.max(0,p.hp-dmg);if(p.party?.length){const slot=p.party[p.activeIndex||0];if(slot)slot.hp=p.hp;if(p.hp<=0&&slot){slot.fainted=true;const nextIdx=p.party.findIndex(x=>!x.fainted&&x.hp>0);if(nextIdx>=0){p.activeIndex=nextIdx;const nextMon=p.party[nextIdx];current.team[role]=nextMon;p.hp=nextMon.hp;p.maxHp=nextMon.maxHp;p.feedback=slot.name+' 기절! '+nextMon.name+' 출전!';hits.push(NAMES[role]+' '+slot.name+'→'+nextMon.name);refreshPlayer(role,false)}else{hits.push(NAMES[role]+' 전원 기절!')}}else{const reason=mult===0?immunityReason(t,m.types):'';hits.push(NAMES[role]+(dmg?' −'+dmg+' (×'+mult+')':' 방어 성공! '+(reason||'면역')))}}else{const reason=mult===0?immunityReason(t,m.types):'';hits.push(NAMES[role]+(dmg?' −'+dmg+' (×'+mult+')':' 방어 성공! '+(reason||'면역')))}updateLife(role);floatHit(playerImage(role),color,dmg?'−'+dmg:'방어!');sound('hit');if(++finished===roles.length){current.counterPending=false;current.effect=(types[t]||t)+' 반격! '+hits.join(' · ');if(boss?.isConnected)boss.textContent=current.effect;const teamDead=r=>{const pl=current.players[r];return pl.party?.length?pl.party.every(x=>x.fainted||x.hp<=0):pl.hp<=0};if(roles.some(teamDead)){current.phase='failed';stopRaidAiChecks();stopAttacks();flushStudy(current);awardTraining(false);setTimeout(()=>{if(battle===current&&current.phase==='failed')renderFailure()},450)}}})}}
 
-function renderFailure(){stopRaidAiChecks();const boss=battle.boss,body=shell('레이드 실패');body.append($r('h2','','체력이 모두 떨어졌어요!'),art(boss),$r('p','',battleRoles().map(r=>NAMES[r]+' ♥ '+battle.players[r].hp+'/'+battle.players[r].maxHp+(battle.players[r].trainingXp?' · 출전 경험치 +'+battle.players[r].trainingXp:'')).join(' · ')),button('다시 도전',()=>{battle=null;previewBoss=boss;raidSelecting=true;selected={};ready={};renderLobby()},'raidPrimary'),button('레이드 메뉴',()=>{battle=null;raidSelecting=false;renderLobby()}));body.classList.add('raidFailure');root.append(body)}
+function renderFailure(){stopRaidAiChecks();clearFxArtifacts();const boss=battle.boss,body=shell('레이드 실패');body.append($r('h2','','체력이 모두 떨어졌어요!'),art(boss),$r('p','',battleRoles().map(r=>NAMES[r]+' ♥ '+battle.players[r].hp+'/'+battle.players[r].maxHp+(battle.players[r].trainingXp?' · 출전 경험치 +'+battle.players[r].trainingXp:'')).join(' · ')),button('다시 도전',()=>{battle=null;previewBoss=boss;raidSelecting=true;selected={};ready={};renderLobby()},'raidPrimary'),button('레이드 메뉴',()=>{battle=null;raidSelecting=false;renderLobby()}));body.classList.add('raidFailure');root.append(body)}
 function drawJamoWord(q,p,inlineInk=null){const wrap=$r('div','raidWord');let slot=null;for(const [i,ch] of [...q.word].entries()){if(i!==q.target){wrap.append($r('div','raidFullSyllable',ch));continue}const grid=$r('div','raidJamoGrid');grid.style.gridTemplateAreas=q.task.areas.join(' ');grid.style.gridTemplateColumns=q.task.columns;grid.style.gridTemplateRows=q.task.rows;for(const part of q.task.parts){const el=$r('span','raidJamoPart'+(part.missing?' raidJamoBlank':''),part.missing?(JOIN_KEYS[p.input]||p.input):part.text);el.style.gridArea=part.area;if(part.missing){slot=el;el.setAttribute('aria-label','빈칸');if(inlineInk){el.textContent='';el.classList.add('raidInlineBlank');el.append(inlineInk)}}grid.append(el)}wrap.append(grid)}return {wrap,update:()=>{if(slot&&!inlineInk)slot.textContent=JOIN_KEYS[p.input]||p.input}}}
 // V128: Upgraded offline handwriting recognizer (stroke-width normalization, 4-dir HoG, holes, multi-angle, kid stroke templates) + hybrid Gemini AI fallback.
 const INK_SIDE=32,INK_MAX_SCORE=5.4,RAID_AI_URL='https://pokedex-ai.khg1077.workers.dev',RAID_AI_TIMEOUT_MS=8000,inkTemplateCache=new Map();
@@ -3154,12 +3247,10 @@ function inkCandidates(q){if(q.sizes)return [...new Set([...KOREAN_WORDS.join(''
 function inkMask(canvas){const c=canvas.getContext('2d'),w=canvas.width,h=canvas.height,a=c.getImageData(0,0,w,h).data;let l=w,r=-1,t=h,b=-1;for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(a[(y*w+x)*4+3]>85){l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y)}if(r<l||b<t)return null;const iw=r-l+1,ih=b-t+1,scale=26/Math.max(iw,ih),nw=Math.max(1,iw*scale),nh=Math.max(1,ih*scale),out=document.createElement('canvas');out.width=out.height=INK_SIDE;const oc=out.getContext('2d');oc.drawImage(canvas,l,t,iw,ih,(INK_SIDE-nw)/2,(INK_SIDE-nh)/2,nw,nh);return inkFeatureFromCanvas(out,iw,ih)}
 function inkField(mask){if(mask.field)return mask.field;const d=new Float32Array(INK_SIDE*INK_SIDE).fill(100);for(const [x,y] of mask.pts)d[y*INK_SIDE+x]=0;for(let y=0;y<INK_SIDE;y++)for(let x=0;x<INK_SIDE;x++){const i=y*INK_SIDE+x;if(x)d[i]=Math.min(d[i],d[i-1]+1);if(y){d[i]=Math.min(d[i],d[i-INK_SIDE]+1);if(x)d[i]=Math.min(d[i],d[i-INK_SIDE-1]+1.414);if(x+1<INK_SIDE)d[i]=Math.min(d[i],d[i-INK_SIDE+1]+1.414)}}for(let y=INK_SIDE-1;y>=0;y--)for(let x=INK_SIDE-1;x>=0;x--){const i=y*INK_SIDE+x;if(x+1<INK_SIDE)d[i]=Math.min(d[i],d[i+1]+1);if(y+1<INK_SIDE){d[i]=Math.min(d[i],d[i+INK_SIDE]+1);if(x)d[i]=Math.min(d[i],d[i+INK_SIDE-1]+1.414);if(x+1<INK_SIDE)d[i]=Math.min(d[i],d[i+INK_SIDE+1]+1.414)}}return mask.field=d}
 function inkDistance(a,b){const average=(x,y)=>{const field=inkField(y);return x.pts.reduce((s,[px,py])=>s+Math.min(10,field[py*INK_SIDE+px]),0)/x.pts.length};let d=(average(a,b)+average(b,a))/2;const aspectDiff=Math.abs((a.aspect||0)-(b.aspect||0));if(a.hog&&b.hog){let dot=0;for(let i=0;i<a.hog.length;i++)dot+=a.hog[i]*b.hog[i];d+=Math.max(0,1-dot)*2.6+Math.min(2.2,Math.max(0,aspectDiff-.16))*.55;if(typeof a.holes==='number'&&typeof b.holes==='number'&&a.holes!==b.holes)d+=Math.min(2,Math.abs(a.holes-b.holes))*.24;return d}return d+Math.min(3,aspectDiff)*.65}
-function inkTemplates(ch,allowUpper=true){const key=ch+(allowUpper?'':':lo');if(inkTemplateCache.has(key))return inkTemplateCache.get(key);const arr=[];const strokeSpecs=[...(HAND_STROKES[ch]||[]),...(allowUpper&&/^[a-z]$/.test(ch)?(UPPER_HAND_STROKES[ch.toUpperCase()]||[]):[]),...(UPPER_HAND_STROKES[ch]||[])];for(const spec of strokeSpecs){const f=strokesToFeature(parseStrokeSpec(spec),0);if(f)arr.push(f)}const letters=/^[a-z]$/.test(ch)&&allowUpper?[ch,ch.toUpperCase()]:[ch];const weights=/[가-힣]/.test(ch)?[400,700]:[500];for(const letter of letters)for(const font of ['sans-serif','serif','monospace'])for(const weight of weights){const c=document.createElement('canvas');c.width=c.height=96;const ctx=c.getContext('2d');if(!ctx||!ctx.fillText)continue;ctx.font=weight+' 70px '+font;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(letter,48,48);const a=inkMask(c);if(a)arr.push(a)}inkTemplateCache.set(key,arr);return arr}
+function inkTemplates(ch,allowUpper=true){const key=ch+(allowUpper?'':':lo');if(inkTemplateCache.has(key))return inkTemplateCache.get(key);const arr=[];const strokeSpecs=[...(HAND_STROKES[ch]||[]),...(allowUpper&&/^[a-z]$/.test(ch)?(UPPER_HAND_STROKES[ch.toUpperCase()]||[]):[]),...(UPPER_HAND_STROKES[ch]||[])];for(const spec of strokeSpecs){const f=strokesToFeature(parseStrokeSpec(spec),0);if(f)arr.push(f)}const letters=/^[a-z]$/.test(ch)&&allowUpper?[ch,ch.toUpperCase()]:[ch];const weights=/[가-힣]/.test(ch)?[400,700]:[500];for(const letter of letters)for(const font of ['sans-serif','serif','monospace'])for(const weight of weights){const c=document.createElement('canvas');c.width=c.height=96;const ctx=c.getContext('2d');if(!ctx||!ctx.fillText)continue;ctx.font=weight+' 70px '+font;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(letter,48,48);const a=inkMask(c);if(a)arr.push(a)}if(inkTemplateCache.size>=220)inkTemplateCache.delete(inkTemplateCache.keys().next().value);inkTemplateCache.set(key,arr);return arr}
 function drawInk(canvas,strokes,guideChar=null){const ctx=canvas.getContext('2d');ctx.clearRect(0,0,canvas.width,canvas.height);if(guideChar){ctx.save?.();ctx.fillStyle='rgba(120,145,160,0.42)';ctx.font='bold 116px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText?.(String(guideChar),canvas.width/2,canvas.height/2+4);ctx.restore?.()}ctx.lineCap=ctx.lineJoin='round';ctx.lineWidth=7;ctx.strokeStyle=ctx.fillStyle='#183c40';for(const stroke of strokes){if(!stroke.length)continue;ctx.beginPath();ctx.arc(stroke[0][0],stroke[0][1],3.5,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.moveTo(...stroke[0]);for(const point of stroke.slice(1))ctx.lineTo(...point);ctx.stroke()}}
 function recognizeInkDetail(strokes,candidates,opts={}){if(!strokes?.length||strokesLength(strokes)<8)return {char:'?',score:Infinity,secondChar:'?',secondScore:Infinity,margin:0,confident:false};const allowUpper=opts.allowUpper!==false;const angles=[[0,0],[-.17,.06],[.17,.06]],inputs=[];for(const [rad,pen] of angles){const f=strokesToFeature(strokes,rad);if(f)inputs.push([f,pen])}if(!inputs.length)return {char:'?',score:Infinity,secondChar:'?',secondScore:Infinity,margin:0,confident:false};let best='?',score=Infinity,secondChar='?',secondScore=Infinity;for(const ch of candidates){let chBest=Infinity;for(const tmpl of inkTemplates(ch,allowUpper))for(const [inp,pen] of inputs){const d=inkDistance(inp,tmpl)+pen;if(d<chBest)chBest=d}if(chBest<score){secondScore=score;secondChar=best;score=chBest;best=ch}else if(chBest<secondScore){secondScore=chBest;secondChar=ch}}const margin=isFinite(secondScore)?secondScore-score:Infinity,char=score<=INK_MAX_SCORE?best:'?';return {char,score,secondChar,secondScore,margin,confident:char!=='?'&&score<=2.5&&margin>=.2}}
-function recognizeInk(strokes,candidates,opts={}){return recognizeInkDetail(strokes,candidates,opts).char}
 function readInkDetail(p){const expected=handwritingExpected(p.q,p);if(!p.ink||p.ink.length!==expected.length)return null;const candidates=inkCandidates(p.q),allowUpper=p.q.typeKey!=='english:match',cells=[];for(let i=0;i<expected.length;i++){if(p.inkOk?.[i]){cells.push({char:p.inkOk[i],score:0,margin:Infinity,confident:true,locked:true});continue}if(!p.ink[i]?.length||strokesLength(p.ink[i])<8)return null;cells.push(recognizeInkDetail(p.ink[i],candidates,{allowUpper}))}return {text:cells.map(c=>c.char).join(''),cells,allConfident:cells.every(c=>c.confident)}}
-function readInk(p){return readInkDetail(p)?.text||null}
 function raidAiToken(){try{if(typeof getDexToken==='function')return String(getDexToken()||'').trim()}catch{}try{return String(localStorage.getItem('dexGeminiToken')||'').trim()}catch{return ''}}
 function normalizeRaidJamo(value){const text=String(value??'').trim().normalize('NFC'),chars=[...text];if(chars.length!==1)return '?';const n=chars[0].codePointAt(0);if(n>=0x1100&&n<=0x1112)return CATCH_JAMO_INITIAL[n-0x1100];if(n>=0x1161&&n<=0x1175)return CATCH_JAMO_VOWEL[n-0x1161];if(n>=0x11a8&&n<=0x11c2)return CATCH_JAMO_FINAL[n-0x11a7];return chars[0]}
 function makeRaidInkImage(inkCells){const side=220,canvas=document.createElement('canvas');canvas.width=side*inkCells.length;canvas.height=side;const ctx=canvas.getContext('2d');if(!ctx||!ctx.fillRect||!canvas.toDataURL)return '';ctx.fillStyle='#ffffff';ctx.fillRect(0,0,canvas.width,canvas.height);inkCells.forEach((strokes,i)=>{ctx.strokeStyle='#b0b0b0';ctx.lineWidth=2;ctx.strokeRect(i*side+2,2,side-4,side-4);if(!strokes?.length)return;let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;for(const s of strokes)for(const [x,y] of s){if(x<minX)minX=x;if(x>maxX)maxX=x;if(y<minY)minY=y;if(y>maxY)maxY=y}if(!isFinite(minX))return;const w=Math.max(12,maxX-minX),h=Math.max(12,maxY-minY),scale=Math.min(1.85,(side-44)/Math.max(w,h)),ox=i*side+(side-w*scale)/2-minX*scale,oy=(side-h*scale)/2-minY*scale;ctx.lineCap='round';ctx.lineJoin='round';ctx.lineWidth=9;ctx.strokeStyle=ctx.fillStyle='#102e27';for(const s of strokes){if(!s.length)continue;ctx.beginPath();ctx.arc(s[0][0]*scale+ox,s[0][1]*scale+oy,4.5,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.moveTo(s[0][0]*scale+ox,s[0][1]*scale+oy);for(let k=1;k<s.length;k++)ctx.lineTo(s[k][0]*scale+ox,s[k][1]*scale+oy);ctx.stroke()}});return canvas.toDataURL('image/png').split(',')[1]||''}
@@ -3167,7 +3258,7 @@ function parseRaidAiCells(q,result,count){const raw=(result?.candidates?.[0]?.co
 async function recognizeInkWithAI(q,inkCells,signal){const token=raidAiToken();if(!token||typeof fetch!=='function')return null;const data=makeRaidInkImage(inkCells);if(!data)return null;const count=inkCells.length;let prompt='';if(q.sizes)prompt='이미지는 왼쪽부터 '+count+'개의 네모 칸입니다. 각 칸에 아이가 손으로 쓴 한글 완성 글자 1개씩을 그대로 판독하세요. 단어를 추측하거나 자동 교정하지 마세요. 판독 불가 칸은 빈 문자열("")로 두고 정확히 '+count+'개 요소 JSON 객체만 출력하세요. 예: {"cells":["사","과"]}';else if(q.task||q.jamoPool){const area=q.task?.parts?.find(pt=>pt.missing)?.area,kind=area==='vowel'?'한글 모음':'한글 자음(초성 또는 받침)';prompt='이미지의 네모 칸에 아이가 손으로 쓴 '+kind+' 1개를 그대로 판독하세요. 음절로 합치지 말고 보이는 호환 자모 1개(예: ㄱ, ㄴ, ㅏ, ㅗ)만 출력하세요. 판독 불가하면 빈 문자열("")을 쓰세요. 정확히 1개 요소 JSON 객체만 출력하세요. 예: {"cells":["ㄱ"]}'}else if(q.subject==='math'||q.typeKey==='math:clock')prompt='이미지는 왼쪽부터 '+count+'개의 네모 칸입니다. 각 칸에 아이가 손으로 쓴 숫자 0~9 중 한 자리씩을 그대로 판독하세요. 판독 불가 칸은 빈 문자열("")로 두고 정확히 '+count+'개 요소 JSON 객체만 출력하세요. 예: {"cells":["5"]}';else prompt=count>1?'이미지는 왼쪽부터 '+count+'개의 네모 칸입니다. 각 칸에 아이가 손으로 쓴 영어 알파벳 1글자(a~z)씩을 그대로 판독하세요. 소문자 1글자로 출력하고 판독 불가 칸은 빈 문자열("")로 두세요. 정확히 '+count+'개 요소 JSON 객체만 출력하세요. 예: {"cells":["c","a","t"]}':'이미지의 네모 칸에 아이가 손으로 쓴 영어 알파벳 1글자(a~z)를 그대로 판독하세요. 소문자 1글자로 출력하고 판독 불가하면 빈 문자열("")을 쓰세요. 정확히 1개 요소 JSON 객체만 출력하세요. 예: {"cells":["a"]}';const res=await fetch(RAID_AI_URL,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt},{inlineData:{mimeType:'image/png',data}}]}]}),signal});if(!res.ok)return null;const json=await res.json().catch(()=>null),cells=parseRaidAiCells(q,json,count);return cells?{cells,text:cells.join('')}:null}
 function clearInkState(p){p.ink=null;p.inkReview=null;p.inkOk=null;p.inkHistory=[]}
 function undoInkStroke(role){if(!battle||battle.phase!=='battle')return;const p=battle.players[role];if(!p||p.locked||!Array.isArray(p.ink))return;if(!Array.isArray(p.inkHistory))p.inkHistory=[];while(p.inkHistory.length){const idx=p.inkHistory.pop();if(p.ink[idx]?.length){p.ink[idx].pop();if(p.inkReview)p.inkReview[idx]=null;if(p.inkOk)p.inkOk[idx]=null;p.feedback='';refreshPlayer(role);return}}for(let i=p.ink.length-1;i>=0;i--){if(p.ink[i]?.length&&!p.inkOk?.[i]){p.ink[i].pop();if(p.inkReview)p.inkReview[i]=null;p.feedback='';refreshPlayer(role);return}}}
-function handwritingPad(role,p,traceChars=null){const expected=traceChars||handwritingExpected(p.q,p),wrap=$r('div','raidInkPad'+(traceChars?' raidTracePad':''));if(!p.ink||p.ink.length!==expected.length)p.ink=expected.map(()=>[]);if(!p.inkReview||p.inkReview.length!==expected.length)p.inkReview=expected.map(()=>null);if(!p.inkOk||p.inkOk.length!==expected.length)p.inkOk=expected.map(()=>null);if(!Array.isArray(p.inkHistory))p.inkHistory=[];wrap.style.setProperty('--ink-count',expected.length);expected.forEach((_,i)=>{const guide=traceChars?traceChars[i]:null,c=$r('canvas','raidInkCell'+(guide?' raidTraceCell':''));c.width=c.height=160;c.dataset.inkIndex=String(i);if(guide)c.dataset.traceGuide=String(guide);c.setAttribute('aria-label',guide?guide+' 따라 쓰기':(i+1)+'번째 글자 쓰기');if(p.inkReview[i]==='ok')c.classList.add('raidInkCellOk');else if(p.inkReview[i]==='wrong')c.classList.add('raidInkCellWrong');if(p.checking)c.classList.add('raidInkCellChecking');const strokes=p.ink[i];drawInk(c,strokes,guide);let active=null;const pt=e=>{const b=c.getBoundingClientRect();return [Math.max(0,Math.min(160,(e.clientX-b.left)*160/b.width)),Math.max(0,Math.min(160,(e.clientY-b.top)*160/b.height))]};c.onpointerdown=e=>{if(p.locked||active!==null)return;e.preventDefault();active=e.pointerId;p.inkReview[i]=null;p.inkOk[i]=null;c.classList.remove('raidInkCellOk','raidInkCellWrong');strokes.push([pt(e)]);p.inkHistory.push(i);try{c.setPointerCapture(active)}catch{}drawInk(c,strokes,guide)};c.onpointermove=e=>{if(active!==e.pointerId||p.locked)return;e.preventDefault();strokes.at(-1).push(pt(e));drawInk(c,strokes,guide)};c.onpointerup=c.onpointercancel=e=>{if(e.pointerId===active){active=null;e.preventDefault()}};wrap.append(c)});return wrap}
+function handwritingPad(role,p,traceChars=null){const expected=traceChars||handwritingExpected(p.q,p),wrap=$r('div','raidInkPad'+(traceChars?' raidTracePad':''));if(!p.ink||p.ink.length!==expected.length)p.ink=expected.map(()=>[]);if(!p.inkReview||p.inkReview.length!==expected.length)p.inkReview=expected.map(()=>null);if(!p.inkOk||p.inkOk.length!==expected.length)p.inkOk=expected.map(()=>null);if(!Array.isArray(p.inkHistory))p.inkHistory=[];wrap.style.setProperty('--ink-count',expected.length);expected.forEach((_,i)=>{const guide=traceChars?traceChars[i]:null,c=$r('canvas','raidInkCell'+(guide?' raidTraceCell':''));c.width=c.height=160;c.dataset.inkIndex=String(i);if(guide)c.dataset.traceGuide=String(guide);c.setAttribute('aria-label',guide?guide+' 따라 쓰기':(i+1)+'번째 글자 쓰기');if(p.inkReview[i]==='ok')c.classList.add('raidInkCellOk');else if(p.inkReview[i]==='wrong')c.classList.add('raidInkCellWrong');if(p.checking)c.classList.add('raidInkCellChecking');const strokes=p.ink[i];drawInk(c,strokes,guide);let active=null;const ctx=c.getContext?.('2d');const pt=e=>{const b=c.getBoundingClientRect();return [Math.max(0,Math.min(160,(e.clientX-b.left)*160/b.width)),Math.max(0,Math.min(160,(e.clientY-b.top)*160/b.height))]};c.onpointerdown=e=>{if(p.locked||active!==null)return;e.preventDefault();active=e.pointerId;p.inkReview[i]=null;p.inkOk[i]=null;c.classList.remove('raidInkCellOk','raidInkCellWrong');const p0=pt(e);strokes.push([p0]);p.inkHistory.push(i);try{c.setPointerCapture(active)}catch{}if(ctx){ctx.lineCap=ctx.lineJoin='round';ctx.lineWidth=7;ctx.strokeStyle=ctx.fillStyle='#183c40';ctx.beginPath();ctx.arc(p0[0],p0[1],3.5,0,Math.PI*2);ctx.fill()}};c.onpointermove=e=>{if(active!==e.pointerId||p.locked)return;e.preventDefault();const cur=strokes.at(-1);if(!cur||!cur.length)return;const prev=cur.at(-1),next=pt(e);cur.push(next);if(ctx){ctx.lineCap=ctx.lineJoin='round';ctx.lineWidth=7;ctx.strokeStyle='#183c40';ctx.beginPath();ctx.moveTo(prev[0],prev[1]);ctx.lineTo(next[0],next[1]);ctx.stroke()}};c.onpointerup=c.onpointercancel=c.onlostpointercapture=e=>{if(e.pointerId===active){active=null;e.preventDefault?.()}};wrap.append(c)});return wrap}
 
 function raidWaitState(role){if(!battle||battle.phase!=='battle')return null;const roles=battleRoles(),p=battle.players[role],otherRole=roles.find(r=>r!==role),other=otherRole?battle.players[otherRole]:null;if(!p||!other)return null;const need=battle.minCorrect||3;if(battle.finishing&&p.correct>=need)return {kind:'finish',badge:'🔥 마지막 협동 마무리 · 정상 진행',title:NAMES[otherRole]+'의 마무리를 기다려요!',feedback:'친구의 마무리를 기다려요!',sub:'오류가 아니에요! '+NAMES[role]+' '+need+'/'+need+' 완료 · '+NAMES[otherRole]+' '+Math.min(need,other.correct)+'/'+need+' · 끝까지 응원해 줘요!',selfRole:role,otherRole,selfCount:p.correct,otherCount:other.correct};if(p.correct>=other.correct+3){const diff=p.correct-other.correct;return {kind:'gap',badge:'⏳ 협동 대기 중 · 정상 진행 ('+diff+'문제 차이)',title:NAMES[otherRole]+'의 공격을 기다려요!',feedback:'다른 친구의 공격을 기다려요!',sub:'오류가 아니에요! '+NAMES[otherRole]+'가 1문제 맞히면 바로 다시 공격할 수 있어요!',selfRole:role,otherRole,selfCount:p.correct,otherCount:other.correct}}return null}
 function buildWaitOverlay(wait){const overlay=$r('div','raidWaitOverlay');overlay.dataset.waitKind=wait.kind;overlay.setAttribute('role','alert');overlay.setAttribute('aria-live','polite');const banner=$r('div','raidWaitBanner');const badge=$r('span','raidWaitBadge',wait.badge),title=$r('strong','raidWaitTitle',wait.title),score=$r('div','raidWaitScore');score.append($r('span','raidWaitChip raidWaitSelf',NAMES[wait.selfRole]+' '+wait.selfCount+'개'),$r('span','raidWaitVs','VS'),$r('span','raidWaitChip raidWaitOther',NAMES[wait.otherRole]+' '+wait.otherCount+'개'));const sub=$r('p','raidWaitSub',wait.sub);banner.append(badge,title,score,sub);overlay.append(banner);return overlay}
@@ -3373,7 +3464,7 @@ function captureCard(role){
  card.append(fire,$r('p','raidCaptureFeedback',p.captureFeedback||'가운데에 맞춰 던져요!'));return card;
 }
 function refreshCapture(role){if(!root||!battle)return;const old=root?.querySelector('[data-capture-role="'+role+'"]');if(old)old.replaceWith(captureCard(role));if(battleRoles().every(r=>captureDone(battle.players[r]))&&!root.querySelector('.raidEnd'))root.querySelector('.raidContent').append(button('레이드 결과 · 다시 출전',()=>{battle=null;previewBoss=null;bossOptions=[];selected={};ready={};raidSelecting=false;renderLobby()},'raidPrimary raidEnd'))}
-function renderCapture(){stopAttacks();const body=shell('레이드 승리 · 각자 포획');body.classList.add('raidCaptureScreen');if(battle?.secretRoom)body.classList.add('raidSecretRoomTheme');const layout=$r('div','raidRosterGrid raidCaptureGrid');for(const role of battleRoles())layout.append(captureCard(role));body.append(layout);root.append(body)}
+function renderCapture(){stopAttacks();clearFxArtifacts();const body=shell('레이드 승리 · 각자 포획');body.classList.add('raidCaptureScreen');if(battle?.secretRoom)body.classList.add('raidSecretRoomTheme');const layout=$r('div','raidRosterGrid raidCaptureGrid');for(const role of battleRoles())layout.append(captureCard(role));body.append(layout);root.append(body)}
 function capture(role,near){
  if(!battle||battle.phase!=='capture')return;
  const roles=battleRoles(),mode=battle.mode||(roles.length===1?'solo':'cooperative');
