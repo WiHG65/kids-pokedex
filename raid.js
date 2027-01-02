@@ -7,7 +7,7 @@ const $r=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.classNa
 const button=(text,fn,cls='')=>{const b=$r('button',cls,text);b.type='button';b.onclick=fn;return b};
 const uid=()=>crypto.randomUUID?.()||Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
 const read=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))||f}catch{return f}};
-const APP_VERSION=134;
+const APP_VERSION=135;
 function kstParts(ts=Date.now()){
  const d=new Date(Number(ts)+9*3600000),pad=n=>String(n).padStart(2,'0');
  const year=d.getUTCFullYear(),month=d.getUTCMonth()+1,day=d.getUTCDate(),hour=d.getUTCHours(),minute=d.getUTCMinutes();
@@ -68,6 +68,16 @@ const RAID_BALANCE_LIMITS={
  playerAttackScale:{min:0.7,max:1.6,label:'플레이어 공격력 보정',rec:1,pct:true},
  catchBonus:{min:-0.15,max:0.25,label:'포획 확률 보정',rec:0,pct:false}
 };
+const RAID_STAR_IDS=[1,2,3];
+const RAID_STAR_RULES={
+ solo:{1:{hits:6,growth:.15,tempo:1,counterRef:0},2:{hits:14,growth:.9,tempo:.50,counterRef:.32},3:{hits:22,growth:1.8,tempo:.34,counterRef:.48}},
+ cooperative:{1:{hits:8,growth:.12,tempo:1,counterRef:0},2:{hits:13,growth:.55,tempo:.75,counterRef:.22},3:{hits:21,growth:1.15,tempo:.50,counterRef:.38}}
+};
+function validRaidStarBalancePatch(rb){
+ if(!rb||typeof rb!=='object'||Array.isArray(rb))return false;
+ const modes=Object.keys(rb);if(!modes.length)return false;
+ return modes.every(m=>(m==='solo'||m==='cooperative')&&rb[m]&&typeof rb[m]==='object'&&!Array.isArray(rb[m])&&Object.keys(rb[m]).length>0&&Object.entries(rb[m]).every(([star,entry])=>/^[123]$/.test(star)&&validRaidBalancePatch({[m]:entry})));
+}
 function cleanRaidBalanceMode(raw){
  const out={...RAID_BALANCE_DEFAULTS.solo};
  if(raw&&typeof raw==='object')for(const [k,lim] of Object.entries(RAID_BALANCE_LIMITS)){
@@ -185,7 +195,7 @@ function defaultQuestionTypes(role='dohu',stage=recommendedAgeStage(role)){
 }
 // Keep V124 device-local settings as fallbacks; only explicit parent changes
 // become encrypted, per-child events. Merge each field & sub-key independently.
-const CONFIG_FIELDS=['subject','level','stage','counterScale','attackScale','questionTypes','handRatio','traceRatio','typeOverrides','raidBalance'];
+const CONFIG_FIELDS=['subject','level','stage','counterScale','attackScale','questionTypes','handRatio','traceRatio','typeOverrides','raidBalance','raidStarBalance'];
 const VALID_INPUT_MODES=new Set(['choice','guided','hand']);
 function validTypeOverrideEntry(e){
  if(!e||typeof e!=='object'||Array.isArray(e))return false;
@@ -215,6 +225,7 @@ function validConfigPatch(p){
  k==='questionTypes'?Array.isArray(p[k])&&p[k].length>0&&p[k].length<=STUDY_TYPE_KEYS.size&&new Set(p[k]).size===p[k].length&&p[k].every(isKnownTypeKey):
  k==='typeOverrides'?validTypeOverrides(p[k]):
  k==='raidBalance'?validRaidBalancePatch(p[k]):
+ k==='raidStarBalance'?validRaidStarBalancePatch(p[k]):
  (k==='handRatio'||k==='traceRatio')?Number.isInteger(p[k])&&p[k]>=0&&p[k]<=100:
  typeof p[k]==='number'&&Number.isFinite(p[k])&&p[k]===clampScale(p[k],0.7,k==='counterScale'?1.8:1.6)));
 }
@@ -267,9 +278,9 @@ function roleConfig(role){
  if(hit&&hit.settingsRaw===settingsRaw&&hit.rev===snap.rev&&hit.recStage===recStage)return hit.val;
  const rawCfg=read(SETTINGS,{}),def=DEFAULT_CHILD_CONFIG[role]||DEFAULT_CHILD_CONFIG.dohu;
  const d=rawCfg?.difficulty?.[role],t=rawCfg?.tuning?.[role],migrated=!!rawCfg?.v130TuningMigrated?.[role];
- const out={...def,stage:recStage,level:stageToLegacyLevel(recStage),questionTypes:defaultQuestionTypes(role,recStage),typeOverrides:{},raidBalance:{solo:{...RAID_BALANCE_DEFAULTS.solo},cooperative:{...RAID_BALANCE_DEFAULTS.cooperative}}};
+ const out={...def,stage:recStage,level:stageToLegacyLevel(recStage),questionTypes:defaultQuestionTypes(role,recStage),typeOverrides:{},raidBalance:{solo:{...RAID_BALANCE_DEFAULTS.solo},cooperative:{...RAID_BALANCE_DEFAULTS.cooperative}},raidStarBalance:{solo:{},cooperative:{}}};
  out.recommendedStage=recStage;out.hasExplicitStage=false;out.hasExplicitLevel=false;
- const latest={},ovLatest={},rbLatest={solo:{},cooperative:{}};
+ const latest={},ovLatest={},rbLatest={solo:{},cooperative:{}},rsLatest={solo:{},cooperative:{}};
  if(['mixed','life',...SUBJECT_KEYS].includes(d?.subject))out.subject=d.subject==='life'?'nature':d.subject;
  if(Number(d?.level)===2)out.level=2;else if(Number(d?.level)===1)out.level=1;
  if(Number.isFinite(Number(t?.counterScale))&&(migrated||Number(t.counterScale)!==1))out.counterScale=clampScale(t.counterScale,0.7,1.8,def.counterScale);
@@ -287,6 +298,15 @@ function roleConfig(role){
      ovLatest[tk]||={};out.typeOverrides[tk]||={};
      for(const [sk,sv] of Object.entries(entry)){
       if(newer(ovLatest[tk][sk],e)){ovLatest[tk][sk]=e;out.typeOverrides[tk][sk]=sv}
+     }
+    }
+    continue;
+   }
+   if(k==='raidStarBalance'){
+    for(const [mode,stars] of Object.entries(e.config.raidStarBalance)){
+     for(const [star,entry] of Object.entries(stars)){
+      rsLatest[mode][star]||={};out.raidStarBalance[mode][star]||={};
+      for(const [field,value] of Object.entries(entry))if(newer(rsLatest[mode][star][field],e)){rsLatest[mode][star][field]=e;out.raidStarBalance[mode][star][field]=value}
      }
     }
     continue;
@@ -365,6 +385,37 @@ function effectiveRaidBalance(mode='cooperative',roles=ROLES){
  const res=cleanRaidBalanceMode(out);
  raidBalanceCache.set(cacheKey,res);
  return {...res};
+}
+function effectiveRaidStarBalance(mode='cooperative',stars=1,roles=ROLES){
+ const m=mode==='solo'?'solo':'cooperative',star=RAID_STAR_IDS.includes(Number(stars))?Number(stars):1,list=(roles||[]).filter(r=>ROLES.includes(r));
+ const snaps=list.map(r=>[r,eventsSnapshotFor(r)]),cacheKey='star|'+m+'|'+star+'|'+snaps.map(([r,s])=>r+':'+s.rev).join(',');
+ if(raidBalanceCache.has(cacheKey))return {...raidBalanceCache.get(cacheKey)};
+ const out={...RAID_BALANCE_DEFAULTS[m]},latest={};
+ const newer=(prev,e)=>!prev||e.at>prev.at||(e.at===prev.at&&e.id>prev.id);
+ for(const [,snap] of snaps)for(const e of snap.configs){
+  const entry=e.config?.raidStarBalance?.[m]?.[star];if(!entry)continue;
+  for(const [k,v] of Object.entries(entry))if(RAID_BALANCE_LIMITS[k]&&newer(latest[k],e)){latest[k]=e;out[k]=v}
+ }
+ const res=cleanRaidBalanceMode(out);raidBalanceCache.set(cacheKey,res);return {...res};
+}
+function raidGradeRule(boss,mode){
+ if(boss?.secretRoom)return {hits:23,growth:.6,tempo:1,counterRef:0};
+ return RAID_STAR_RULES[mode==='solo'?'solo':'cooperative'][perceivedBossStars(boss,mode)];
+}
+function battleRaidBalance(boss,mode,roles){
+ const common=effectiveRaidBalance(mode,roles);
+ if(boss?.secretRoom)return common;
+ const grade=effectiveRaidStarBalance(mode,perceivedBossStars(boss,mode),roles),out={};
+ for(const k of Object.keys(common)){
+  const lim=RAID_BALANCE_LIMITS[k];
+  // Bound the product of two sets of parent controls; both remain independent.
+  out[k]=k==='catchBonus'?clampScale(common[k]+grade[k],lim.min,lim.max,0):clampScale(common[k]*grade[k],lim.min,lim.max,1);
+ }
+ return out;
+}
+function raidBattleTiming(boss,mode,roles,bal=battleRaidBalance(boss,mode,roles)){
+ const scale=counterScaleFor(roles)*bal.counterScale*raidGradeRule(boss,mode).tempo;
+ return {firstMs:Math.max(3500,Math.round(boss.first*scale)),intervalMs:Math.max(3500,Math.round(boss.interval*scale))};
 }
 function setRoleConfig(role,patch){
  if(!ROLES.includes(role)||!validConfigPatch(patch))throw Error('학습 설정을 확인해 주세요.');
@@ -700,7 +751,14 @@ function refreshSync(){if(!root)return;for(const role of ROLES){const el=root.qu
   for(const sel of root.querySelectorAll?.('[data-type-weight="'+role+'"]')||[]){const tk=sel.dataset.questionType,eff=effectiveTypeConfig(role,tk,cfg);if(eff)sel.value=String(eff.weight)}
   for(const sel of root.querySelectorAll?.('[data-type-input-mode="'+role+'"]')||[]){const tk=sel.dataset.questionType,eff=effectiveTypeConfig(role,tk,cfg);if(eff)sel.value=eff.inputMode||''}
  }}
- for(const mode of ['solo','cooperative']){const bal=effectiveRaidBalance(mode);for(const el of root.querySelectorAll?.('[data-raid-balance-mode="'+mode+'"]')||[]){const fk=el.dataset.raidBalanceField;if(fk&&fk in bal)el.value=String(bal[fk])}}
+ for(const mode of ['solo','cooperative']){
+ const roles=activeRole()?[activeRole()]:ROLES,common=effectiveRaidBalance(mode,roles),grades={};
+ for(const el of root.querySelectorAll?.('[data-raid-balance-mode="'+mode+'"]')||[]){
+  const star=Number(el.dataset.raidBalanceStar),fk=el.dataset.raidBalanceField;
+  const bal=star?(grades[star]||=effectiveRaidStarBalance(mode,star,roles)):common;
+  if(fk&&fk in bal)el.value=String(bal[fk]);
+ }
+}
 }
 window.addEventListener('online',()=>autoSyncRoles().forEach(scheduleSync));window.addEventListener('storage',e=>{if(e.key?.startsWith(STORE))refreshSync()});
 setInterval(()=>{if(!document.hidden)autoSyncRoles().forEach(r=>sync(r,'auto'))},AUTO_TICK_MS);
@@ -1793,7 +1851,7 @@ function studyExportData(role){
  const p=profile(role),cfg=roleConfig(role),rec=computeTuningRecommendation(p.study);
  const typeRecommendations={};
  for(const k of STUDY_TYPE_KEYS){const eff=effectiveTypeConfig(role,k,cfg);typeRecommendations[k]=recommendTypeStage(role,k,eff.stage,p.study)}
- return {exportedAt:new Date().toISOString(),appVersion:APP_VERSION,role,name:NAMES[role],level:p.level,wins:p.wins,stage:cfg.stage,recommendedAgeStage:recommendedAgeStage(role),difficulty:roleDifficulty(role),handRatio:cfg.handRatio,traceRatio:cfg.traceRatio,questionTypes:cfg.questionTypes,typeOverrides:cfg.typeOverrides,raidBalance:{solo:effectiveRaidBalance('solo'),cooperative:effectiveRaidBalance('cooperative')},tuning:roleTuning(role),recommendation:rec,typeRecommendations,syncedSummary:p.study,localRecentLog:readStudyLog(role)};
+ return {exportedAt:new Date().toISOString(),appVersion:APP_VERSION,role,name:NAMES[role],level:p.level,wins:p.wins,stage:cfg.stage,recommendedAgeStage:recommendedAgeStage(role),difficulty:roleDifficulty(role),handRatio:cfg.handRatio,traceRatio:cfg.traceRatio,questionTypes:cfg.questionTypes,typeOverrides:cfg.typeOverrides,raidBalance:{solo:effectiveRaidBalance('solo',[role]),cooperative:effectiveRaidBalance('cooperative')},raidStarBalance:{solo:Object.fromEntries(RAID_STAR_IDS.map(n=>[n,effectiveRaidStarBalance('solo',n,[role])])),cooperative:Object.fromEntries(RAID_STAR_IDS.map(n=>[n,effectiveRaidStarBalance('cooperative',n)]))},tuning:roleTuning(role),recommendation:rec,typeRecommendations,syncedSummary:p.study,localRecentLog:readStudyLog(role)};
 }
 function studyCsv(role){
  const data=studyExportData(role),esc=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
@@ -2360,18 +2418,13 @@ function renderRaidMenu(){
  }
 }
 function bossStars(tier,mode=raidMode()){if(mode==='solo')return tier==='ordinary'?1:tier==='strong'?2:3;return tier==='ordinary'||tier==='strong'?1:tier==='elite'||tier==='legendary'?2:3}
-function perceivedBossStars(boss,mode=boss?.mode||raidMode(),modeBal=effectiveRaidBalance(mode)){
+function perceivedBossStars(boss,mode=boss?.mode||raidMode()){
  if(boss?.secretRoom)return 3;
- const base=boss?.stars||bossStars(boss?.tier||'ordinary',mode);
- if(!modeBal)return base;
- const score=(modeBal.bossHpScale-1)*1.4+(modeBal.bossAttackScale-1)*1.1-(modeBal.counterScale-1)*0.9-(modeBal.playerAttackScale-1)*1.2;
- if(score>=0.45)return Math.min(3,base+1);
- if(score<=-0.45)return Math.max(1,base-1);
- return base;
+ return Math.max(1,Math.min(3,Math.round(Number(boss?.stars)||bossStars(boss?.tier||'ordinary',mode))));
 }
 function starLabel(stars){return '★'.repeat(stars)+' '+(stars===1?'쉬움':stars===2?'보통':'어려움')}
 function bossRarityTag(tier){return tier==='mythical'?'🌟 환상':tier==='legendary'?'✨ 전설':''}
-function renderBossBoard(){if(!root)return;const body=shell('레이드 보스 선택');body.classList.add('raidRaidLobby','raidBossBoard');const mode=raidMode(),modeBal=effectiveRaidBalance(mode),level=teamLevel(),next=Object.values(raidTiers(mode)).find(t=>t.level>level),cScale=counterScaleFor(raidRoles())*modeBal.counterScale;body.append(button('↩ 캐릭터 화면',()=>{resetRaidSelection();renderLobby()},'raidBackToTrainer'),$r('p','raidUnlockText',raidRoles().map(r=>NAMES[r]+' Lv.'+profile(r).level).join(' · ')+(mode==='cooperative'?' · 팀 Lv.'+level:' · 1인 레이드(전설·환상은 2인 협동 전용)')+(next?' · '+next.label+' 해금 Lv.'+next.level:' · 현재 모드 모든 등급 도전 가능')),secretRoomVaultCard());if(!bossOptions.length){body.append($r('h2','',''+(previewError||'도전할 보스 3마리를 찾는 중…')));if(previewError)body.append(button('다시 불러오기',()=>{previewError='';renderBossBoard()},'raidPrimary'));else ensureBossOptions()}else{const grid=$r('div','raidBossChoiceGrid');for(const boss of bossOptions){const card=$r('div','raidBossChoice'),stars=perceivedBossStars(boss,mode,modeBal),rare=bossRarityTag(boss.tier);card.dataset.tier=boss.tier;card.dataset.stars=String(stars);const topRow=$r('div','raidBossCardBadges');topRow.append($r('strong','raidBossStars',starLabel(stars)));if(rare)topRow.append($r('span','raidBossRareTag',rare));card.append(topRow,$r('small','raidBossUnlock','해금 Lv.'+boss.requiredLevel),art(boss,{lazy:false}),$r('h2','',boss.name),$r('p','','타입 '+boss.types.map(t=>types[t]||t).join(' · ')),$r('small','','기본 체력 '+Math.round(boss.hp*modeBal.bossHpScale)+' · 반격 '+Math.round(boss.interval*cScale/100)/10+'초'));const pickBoss=button(canChallenge(boss)?'도전하기':'레벨 부족',()=>{if(!canChallenge(boss))return;previewBoss=boss;selected={};ready={};rosterScroll={};renderLobby()},'raidPrimary');pickBoss.disabled=!canChallenge(boss);card.append(pickBoss);grid.append(card)}body.append(grid)}root.append(body)}
+function renderBossBoard(){if(!root)return;const body=shell('레이드 보스 선택');body.classList.add('raidRaidLobby','raidBossBoard');const mode=raidMode(),roles=raidRoles(),level=teamLevel(),next=Object.values(raidTiers(mode)).find(t=>t.level>level);body.append(button('↩ 캐릭터 화면',()=>{resetRaidSelection();renderLobby()},'raidBackToTrainer'),$r('p','raidUnlockText',raidRoles().map(r=>NAMES[r]+' Lv.'+profile(r).level).join(' · ')+(mode==='cooperative'?' · 팀 Lv.'+level:' · 1인 레이드(전설·환상은 2인 협동 전용)')+(next?' · '+next.label+' 해금 Lv.'+next.level:' · 현재 모드 모든 등급 도전 가능')),secretRoomVaultCard());if(!bossOptions.length){body.append($r('h2','',''+(previewError||'도전할 보스 3마리를 찾는 중…')));if(previewError)body.append(button('다시 불러오기',()=>{previewError='';renderBossBoard()},'raidPrimary'));else ensureBossOptions()}else{const grid=$r('div','raidBossChoiceGrid');for(const boss of bossOptions){const card=$r('div','raidBossChoice'),stars=perceivedBossStars(boss,mode),timing=raidBattleTiming(boss,mode,roles),stats=computeRaidBossStats(boss,mode,roles),rare=bossRarityTag(boss.tier);card.dataset.tier=boss.tier;card.dataset.stars=String(stars);const topRow=$r('div','raidBossCardBadges');topRow.append($r('strong','raidBossStars',starLabel(stars)));if(rare)topRow.append($r('span','raidBossRareTag',rare));card.append(topRow,$r('small','raidBossUnlock','해금 Lv.'+boss.requiredLevel),art(boss,{lazy:false}),$r('h2','',boss.name),$r('p','','타입 '+boss.types.map(t=>types[t]||t).join(' · ')),$r('small','','체력 '+stats.hp+' · 반격 공격 '+stats.attack+' · '+Math.round(timing.intervalMs/100)/10+'초'));const pickBoss=button(canChallenge(boss)?'도전하기':'레벨 부족',()=>{if(!canChallenge(boss))return;previewBoss=boss;selected={};ready={};rosterScroll={};renderLobby()},'raidPrimary');pickBoss.disabled=!canChallenge(boss);card.append(pickBoss);grid.append(card)}body.append(grid)}root.append(body)}
 function selectedParty(role){const cur=selected[role];if(Array.isArray(cur))return cur;return cur?[cur]:[]}
 function togglePartyMon(role,mon){
  const list=selectedParty(role).filter(x=>!x.practice),idx=list.findIndex(x=>x.id===mon.id);
@@ -2380,7 +2433,7 @@ function togglePartyMon(role,mon){
  else{list.shift();list.push(mon)}
  selected[role]=list;ready[role]=false;renderLobby();
 }
-function renderLobby(){if(!root)return;if(!raidSelecting){renderRaidMenu();return}if(!previewBoss){renderBossBoard();return}for(const el of root.querySelectorAll?.('.raidRosterList[data-roster-role]')||[])rosterScroll[el.dataset.rosterRole]=el.scrollTop||0;const body=shell('출전 포켓몬 선택');body.classList.add('raidRaidLobby');if(previewBoss.secretRoom)body.classList.add('raidSecretRoomTheme');const mode=raidMode(),modeBal=effectiveRaidBalance(mode),hero=$r('div','raidBossPreview'+(previewBoss.secretRoom?' raidSecretPreview':'')),cScale=counterScaleFor(raidRoles())*modeBal.counterScale,stars=perceivedBossStars(previewBoss,mode,modeBal),rare=previewBoss.secretRoom?'🗝️ 비밀 전설의 방':bossRarityTag(previewBoss.tier);if(previewBoss){const info=$r('div','');info.append($r('h2','',previewBoss.name+' · '+starLabel(stars)+(rare?' · '+rare:'')),$r('p','','타입 '+previewBoss.types.map(t=>types[t]||t).join(' · ')),$r('p','','추천 공격 타입: '+recommendedTypes(previewBoss.types)),$r('small','',(previewBoss.secretRoom?'✨ +1~2단계 도전 문제 · 각자 최소 4문제 협동 · 포획 6회 · ':'')+'첫 반격 '+Math.round(previewBoss.first*cScale/100)/10+'초 · 이후 '+Math.round(previewBoss.interval*cScale/100)/10+'초'));hero.append(art(previewBoss,{lazy:false}),info)}else{hero.append($r('p','',previewError||'레이드 보스를 찾는 중…'));if(previewError)hero.append(button('다시 불러오기',()=>{previewError="";renderLobby()}));else ensureBossOptions()}body.append(hero);if(!previewBoss){root.append(body);return}const controls=$r('div','raidLobbyControls');controls.append(button('↩ 캐릭터 화면',()=>{resetRaidSelection();renderLobby()}),button('↩ 보스 선택',()=>{previewBoss=null;selected={};ready={};rosterScroll={};renderLobby()}),button('통합 포획 목록',()=>renderCollection(null)),button('보유 몬스터 새로고침',async()=>{await Promise.all(raidRoles().map(sync));if(root&&!battle)renderLobby()}));body.append(controls);const grid=$r('div','raidRosterGrid');
+function renderLobby(){if(!root)return;if(!raidSelecting){renderRaidMenu();return}if(!previewBoss){renderBossBoard();return}for(const el of root.querySelectorAll?.('.raidRosterList[data-roster-role]')||[])rosterScroll[el.dataset.rosterRole]=el.scrollTop||0;const body=shell('출전 포켓몬 선택');body.classList.add('raidRaidLobby');if(previewBoss.secretRoom)body.classList.add('raidSecretRoomTheme');const mode=raidMode(),timing=raidBattleTiming(previewBoss,mode,raidRoles()),stats=computeRaidBossStats(previewBoss,mode,raidRoles()),hero=$r('div','raidBossPreview'+(previewBoss.secretRoom?' raidSecretPreview':'')),stars=perceivedBossStars(previewBoss,mode),rare=previewBoss.secretRoom?'🗝️ 비밀 전설의 방':bossRarityTag(previewBoss.tier);if(previewBoss){const info=$r('div','');info.append($r('h2','',previewBoss.name+' · '+starLabel(stars)+(rare?' · '+rare:'')),$r('p','','타입 '+previewBoss.types.map(t=>types[t]||t).join(' · ')),$r('p','','추천 공격 타입: '+recommendedTypes(previewBoss.types)),$r('small','',(previewBoss.secretRoom?'✨ +1~2단계 도전 문제 · 각자 최소 4문제 협동 · 포획 6회 · ':'')+'체력 '+stats.hp+' · 반격 공격 '+stats.attack+' · 첫 반격 '+Math.round(timing.firstMs/100)/10+'초 · 이후 '+Math.round(timing.intervalMs/100)/10+'초'));hero.append(art(previewBoss,{lazy:false}),info)}else{hero.append($r('p','',previewError||'레이드 보스를 찾는 중…'));if(previewError)hero.append(button('다시 불러오기',()=>{previewError="";renderLobby()}));else ensureBossOptions()}body.append(hero);if(!previewBoss){root.append(body);return}const controls=$r('div','raidLobbyControls');controls.append(button('↩ 캐릭터 화면',()=>{resetRaidSelection();renderLobby()}),button('↩ 보스 선택',()=>{previewBoss=null;selected={};ready={};rosterScroll={};renderLobby()}),button('통합 포획 목록',()=>renderCollection(null)),button('보유 몬스터 새로고침',async()=>{await Promise.all(raidRoles().map(sync));if(root&&!battle)renderLobby()}));body.append(controls);const grid=$r('div','raidRosterGrid');
  for(const role of raidRoles()){const p=profile(role),aScale=roleTuning(role).attackScale,card=$r('div','raidRoster'),party=selectedParty(role);card.append($r('h2','',NAMES[role]+' · Lv.'+p.level+' ('+party.length+'/'+Math.min(3,Math.max(1,p.roster.length))+'마리)'),$r('p','','경험치 '+p.xpPart+'/'+p.xpNeeded+' · 기본 공격력 '+raidAttackPower(p.level,0,1,1,aScale)+' · '+p.wins+'승'));const status=$r('small','',syncState[role]);status.dataset.raidSync=role;card.append(status);const list=$r('div','raidRosterList');list.dataset.rosterRole=role;if(!p.roster.length){list.append($r('p','','잡은 포켓몬이 없어요. 연습 파트너로 시작할 수 있어요.'))}
  for(const m of [...p.roster].sort((a,b)=>b.monLevel-a.monLevel||a.id-b.id)){
   const order=party.findIndex(x=>x.id===m.id)+1;
@@ -2475,9 +2528,10 @@ function renderParentGate(){if(!root)return;const body=shell('부모 확인');bo
 
 async function accountRequest(action,body){const r=await fetch(URL+'/v3/account/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});let data={};try{data=await r.json()}catch{}if(r.status===404)throw Error('Cloudflare 로그인 서버 업데이트가 필요해요.');if(!r.ok)throw Error(data.error||'로그인 연결 오류 '+r.status);return data}
 function accountPanel(role,card){const cfg=settings(),existing=cfg.accounts?.[role];if(existing){const connected=$r('div','raidConnectedAccount');connected.append($r('strong','','✓ '+existing),$r('small','','계정 연결됨 · 자동 동기화'));card.append(connected);return}const form=$r('div','raidAccountForm');form.append($r('strong','',existing?'로그인: '+existing:'아이디 · 6자리 코드'));const id=$r('input');id.placeholder='가족 전용 아이디 (영문·숫자)';id.autocomplete='username';id.maxLength=40;id.value=existing||'';const pin=$r('input');pin.type='password';pin.inputMode='numeric';pin.autocomplete='current-password';pin.maxLength=6;pin.placeholder='숫자 6자리 코드';const out=$r('p','raidAccountStatus','');const login=button('로그인',()=>run(false),'raidPrimary'),register=button('처음 등록',()=>run(true));async function run(create){try{login.disabled=register.disabled=true;const username=id.value.trim().toLowerCase(),code=pin.value.trim();if(!/^[a-z0-9][a-z0-9_-]{3,39}$/.test(username)||!/^\d{6}$/.test(code))throw Error('아이디는 영문·숫자 4자 이상, 코드는 숫자 6자리로 입력하세요.');const current=settings();if(current.accounts?.[role]&&current.accounts[role]!==username)throw Error('기존 계정 보호를 위해 다른 아이디로 변경할 수 없어요.');if(ROLES.some(r=>r!==role&&current.accounts?.[r]===username))throw Error('두 아이의 아이디는 달라야 해요.');if(create&&current.accounts?.[role])throw Error('이미 등록한 계정이에요. 로그인으로 연결하세요.');if(create&&!confirm('이 기기의 '+NAMES[role]+' 기록을 새 계정에 연결할까요? 기존 포획 기록은 삭제되지 않아요.'))return;if(create&&deviceMode()!=='shared'&&!ROLES.some(importedHere)&&legacyItems().length&&confirm('기존 공용 포획 기록이 '+NAMES[role]+'의 기록이라면 가져올까요?'))importExisting(role);let legacy=codeText(settings().codes[role]);if(create&&!validCode(legacy)){legacy=codeText(generateCode());linkCode(role,legacy)}out.textContent='연결 중…';const result=await accountRequest(create?'register':'login',{username,pin:code,role,...(create?{code:legacy}:{})});if(!validCode(result.code)||result.role!==role)throw Error('다른 아이의 계정이거나 잘못된 응답이에요.');const now=settings();if(now.codes[role]&&codeText(now.codes[role])!==result.code){if(now.accounts?.[role])throw Error('기존 계정 기록과 연결이 달라요. 기록 보호를 위해 중단했어요.');if(!confirm('이 기기의 기존 '+NAMES[role]+' 기록을 로그인한 계정과 병합할까요? 기존 기록은 지우지 않아요.'))return;clearTimeout(syncTimers[role]);if(syncBusy[role])await syncBusy[role];clearTimeout(syncTimers[role]);delete syncAgain[role];delete syncMetaCache[role]}if(ROLES.some(r=>r!==role&&codeText(now.codes[r])===result.code))throw Error('두 아이의 기록을 하나의 계정에 연결할 수 없어요.');now.codes[role]=result.code;now.accounts={...now.accounts,[role]:username};if(now.deviceMode!=='shared'&&now.active!=='parent')now.active=role;saveSettings(now);applyDeviceMode();pin.value='';await sync(role);if(root)renderSettings()}catch(e){out.textContent=e.message}finally{login.disabled=register.disabled=false}}form.append(id,pin,login,register,out);card.append(form)}
-function raidBalanceSaveRole(){
- if(activeRole())return activeRole();
- return ROLES.find(r=>validCode(codeText(settings().codes[r])))||'dohu';
+function saveRaidBalancePatch(patch){
+ const roles=activeRole()?[activeRole()]:ROLES;
+ if(!validConfigPatch(patch))throw Error('레이드 설정을 확인해 주세요.');
+ for(const role of roles)setRoleConfig(role,patch);
 }
 let aiAnalysisLoadPromise=null;
 function loadAiAnalysisModule(){
@@ -2827,29 +2881,35 @@ function renderSettings(){if(!root||!parentUnlocked)return;const body=shell('기
  card.append(studySummary,button('📊 학습 통계 · 백데이터',()=>renderStudyStats(role),'raidStudyOpenBtn'));
  layout.append(card)}
 
- // Dedicated independent 1-player vs 2-player raid combat balance section (separated from learning difficulty)
+ // Mode-wide controls retained; grades have independent, relative modifiers.
  const balSection=$r('div','raidSetting raidBalanceSection');
- balSection.append($r('h2','','⚔ 레이드 전투 밸런스 (학습 난이도와 분리)'),$r('small','raidStudyHint','1인·2인 레이드 수치를 독립적으로 조절해요. 전설·환상 보스는 어떤 설정에서도 2인 협동 전용으로 유지돼요.'));
- const balGrid=$r('div','raidRosterGrid');
+ balSection.append($r('h2','','⚔ 레이드 전투 밸런스 (학습 난이도와 분리)'),$r('small','raidStudyHint','★1 쉬움 · ★2 보통 · ★3 어려움. 3마리 팀으로 도전하며 보스 능력치는 출전 포켓몬과 무관해요. 별별 보정 100%는 각 등급의 기본 전투 강도예요. 엄빠에서 변경하면 두 아이에게 적용돼요. 비밀의 방은 공통 밸런스만 사용해요. 전설·환상은 2인 전용 유지.'));
+ const balGrid=$r('div','raidRosterGrid'),balRoles=activeRole()?[activeRole()]:ROLES;
  for(const [mKey,mTitle] of [['solo','1인 레이드 밸런스'],['cooperative','2인 협동 레이드 밸런스']]){
-  const box=$r('div','raidBalanceCard'),curBal=effectiveRaidBalance(mKey);
-  box.append($r('h3','',mTitle));
-  const patchMode=patch=>{const r=raidBalanceSaveRole();try{setRoleConfig(r,{raidBalance:{[mKey]:patch}});if(root&&parentUnlocked)renderSettings()}catch(e){alert(e.message)}};
-  const fGrid=$r('div','raidTuningGrid');
-  for(const [fk,lim] of Object.entries(RAID_BALANCE_LIMITS)){
-   const sel=$r('select');sel.dataset.raidBalanceMode=mKey;sel.dataset.raidBalanceField=fk;
-   const opts=fk==='catchBonus'?[-0.15,-0.1,-0.05,0,0.05,0.1,0.15,0.2,0.25]:
-    fk==='bossHpScale'?[0.6,0.75,0.9,1,1.15,1.3,1.5,1.8]:
-    fk==='bossAttackScale'?[0.6,0.75,0.9,1,1.15,1.3,1.5,1.8]:
-    fk==='counterScale'?[0.7,0.85,1,1.15,1.3,1.5,1.8]:[0.7,0.85,1,1.1,1.25,1.4,1.6];
-   for(const v of opts){const txt=lim.pct?Math.round(v*100)+'%':(v>0?'+'+Math.round(v*100)+'%p':Math.round(v*100)+'%p');const op=$r('option','',txt+(v===lim.rec?' (기본)':''));op.value=String(v);sel.append(op)}
-   sel.value=String(curBal[fk]);
-   sel.onchange=()=>patchMode({[fk]:Number(sel.value)});
-   const fw=$r('div','raidTuningField');fw.append($r('label','',lim.label+' ('+(lim.pct?Math.round(lim.min*100)+'~'+Math.round(lim.max*100)+'%':Math.round(lim.min*100)+'~+'+Math.round(lim.max*100)+'%p')+')'),sel);
-   fGrid.append(fw);
-  }
-  const rst=button('↺ '+mTitle+' 기본값',()=>patchMode({...RAID_BALANCE_DEFAULTS[mKey]}));rst.dataset.resetRaidBalance=mKey;
-  box.append(fGrid,rst);balGrid.append(box);
+  const box=$r('div','raidBalanceCard');box.append($r('h3','',mTitle));
+  const patchMode=(patch,star=0)=>{try{
+   saveRaidBalancePatch(star?{raidStarBalance:{[mKey]:{[star]:patch}}}:{raidBalance:{[mKey]:patch}});
+  }catch(e){alert(e.message);refreshSync()}};
+  const makeEditor=(star=0)=>{
+   const curBal=star?effectiveRaidStarBalance(mKey,star,balRoles):effectiveRaidBalance(mKey,balRoles);
+   const group=$r('details','raidBalanceGrade');group.dataset.raidGrade=String(star);
+   group.append($r('summary','',star?starLabel(star):'공통 밸런스 (모든 등급)'));
+   if(star)group.append($r('small','raidStudyHint',star===1?'편하게 도전하는 등급':star===2?'강화와 상성이 중요한 등급':'쉽게 이기기 어려운 도전 등급'));
+   const fGrid=$r('div','raidTuningGrid');
+   for(const [fk,lim] of Object.entries(RAID_BALANCE_LIMITS)){
+    const sel=$r('select');sel.dataset.raidBalanceMode=mKey;sel.dataset.raidBalanceField=fk;if(star)sel.dataset.raidBalanceStar=String(star);
+    const choices=fk==='catchBonus'?[-0.15,-0.1,-0.05,0,0.05,0.1,0.15,0.2,0.25]:
+     fk==='bossHpScale'||fk==='bossAttackScale'?[0.6,0.75,0.9,1,1.15,1.3,1.5,1.8]:
+     fk==='counterScale'?[0.7,0.85,1,1.15,1.3,1.5,1.8]:[0.7,0.85,1,1.1,1.25,1.4,1.6];
+    const opts=[...new Set([...choices,curBal[fk]])].sort((a,b)=>a-b);
+    for(const v of opts){const txt=lim.pct?Math.round(v*100)+'%':(v>0?'+'+Math.round(v*100)+'%p':Math.round(v*100)+'%p');const op=$r('option','',txt+(v===lim.rec?' (기본)':''));op.value=String(v);sel.append(op)}
+    sel.value=String(curBal[fk]);sel.onchange=()=>patchMode({[fk]:Number(sel.value)},star);
+    const fw=$r('div','raidTuningField');fw.append($r('label','',lim.label),sel);fGrid.append(fw)
+   }
+   const rst=button('↺ '+(star?starLabel(star):'공통')+' 기본값',()=>patchMode({...RAID_BALANCE_DEFAULTS[mKey]},star));rst.dataset.resetRaidBalance=mKey;if(star)rst.dataset.resetRaidBalanceStar=String(star);
+   group.append(fGrid,rst);return group;
+  };
+  for(const star of RAID_STAR_IDS)box.append(makeEditor(star));box.append(makeEditor());balGrid.append(box);
  }
  balSection.append(balGrid);
  body.append(layout,balSection,button('↩ 돌아가기',()=>{const back=settingsBack;settingsBack=null;parentUnlocked=false;if(parentMode())close();else (back||renderLobby)()}));root.append(body);
@@ -3041,31 +3101,20 @@ async function loadBossOptions(level,mode=raidMode()){const seen=new Set(),resul
 const TIER_POWER={ordinary:1,strong:1.15,elite:1.35,legendary:1.6,mythical:1.75};
 function raidAttackPower(level,power,strength=1,monLevel=1,attackScale=1,tier='ordinary'){const l=Math.max(0,Number(level||1)-1),ml=Math.max(0,Number(monLevel||1)-1),scale=1+Math.min(.65,.025*Math.min(l,20)+.008*Math.max(0,l-20)),growth=1+Math.min(1.1,.05*Math.min(ml,20)+.012*Math.max(0,ml-20)),st=Math.max(.85,Math.min(1.25,.85+(Math.max(.8,Math.min(1.6,Number(strength)||1))-.8)*.5)),tune=clampScale(attackScale,0.5,2.2);return Math.max(1,Math.round((10+Math.min(6,Math.max(0,Number(power)||0)))*scale*st*growth*tune*(TIER_POWER[tier]||1)*trainerBenefits(level).attackBonus))}
 function raidHealth(level,baseHP=60,monLevel=1,tier='ordinary'){const base=75+Math.min(80,(Number(baseHP)||60)*.45)+Math.min(40,Math.max(0,Number(level||1)-1)*2)+Math.min(100,Math.max(0,Number(monLevel||1)-1)*4);return Math.round(Math.max(90,base*(1+((TIER_POWER[tier]||1)-1)*.55)+trainerBenefits(level).hpBonus))}
-function computeAdjustedBossHp(boss,partiesByRole,roles){
- const coop=(roles||[]).length>1,mode=coop?'cooperative':'solo';
- const modeBal=effectiveRaidBalance(mode,roles);
- const stars=Math.max(1,Math.min(3,Number(boss.stars)||bossStars(boss.tier,mode)));
- // Secret Legendary Room: challenging but winnable when both kids work hard (~16-18 combined answers).
- const targetHits=boss.secretRoom?16.5:(coop?(stars===1?7:stars===2?10.5:15):(stars===1?4.5:stars===2?6.8:10.2));
- const hits=[],refs=[];
- for(const r of roles){
-  const prof=profile(r),aScale=roleTuning(r).attackScale*modeBal.playerAttackScale,party=partiesByRole[r]||[];
-  for(const m of party){
-   const move=m.moves?.[0]||{type:'normal',power:60},aff=effectiveness(move.type,boss.types);
-   const atk=raidAttackPower(prof.level,m.power||0,m.strength||1,m.monLevel||1,aScale,m.tier||'ordinary')*Math.max(.8,Math.min(1.2,(move.power||60)/60));
-   const dmg=damageFor(atk,aff);
-   if(dmg>0)hits.push(dmg);
-   refs.push(Math.max(10,raidAttackPower(prof.level,0,1,1,aScale,'ordinary')));
-  }
- }
- const avgPartyDmg=hits.length?hits.reduce((s,x)=>s+x,0)/hits.length:20;
- const avgRefDmg=refs.length?refs.reduce((s,x)=>s+x,0)/refs.length:14;
- const ratio=Math.max(0.5,avgPartyDmg/Math.max(1,avgRefDmg));
- const effectiveHit=avgRefDmg*Math.pow(ratio,0.55)*1.15;
- let hp=Math.round(effectiveHit*targetHits*modeBal.bossHpScale);
- // Prevent high-level solo players from trivially 1-shotting low-tier bosses while keeping solo ordinary friendly.
- if(!coop&&stars===1)hp=Math.max(hp,Math.round(avgPartyDmg*3.0*modeBal.bossHpScale));
- return Math.max(60,hp);
+function computeRaidBossStats(boss,mode,roles,modeBal=battleRaidBalance(boss,mode,roles)){
+ const grade=raidGradeRule(boss,mode),levels=(roles||[]).filter(r=>ROLES.includes(r)).map(r=>profile(r).level);
+ const level=levels.length?Math.min(...levels):1,progress=Math.min(1.25,Math.max(0,(level-1)/25));
+ const refAttack=raidAttackPower(level,0,1,1,1.2,'ordinary'),refHp=raidHealth(level,60,1,'ordinary');
+ const rule=raidTiers(mode)[boss.tier]||RAID_TIERS[boss.tier]||raidTiers(mode).ordinary;
+ const [lo,hi]=rule.hp,rawHp=Number(boss.baseHp??boss.hp)||((lo+hi)/2),speciesFactor=.9+.2*Math.max(0,Math.min(1,(rawHp-lo)/Math.max(1,hi-lo)));
+ const hp=Math.max(60,Math.round(refAttack*grade.hits*(1+grade.growth*progress)*speciesFactor*modeBal.bossHpScale));
+ const rawAttack=Number(boss.baseAttack??boss.attack)||rule.attack,attack=Math.max(1,Math.round(Math.max(rawAttack,refHp*grade.counterRef)*modeBal.bossAttackScale*(boss.secretRoom?1.08:1)));
+ const cap=grade.counterRef?Math.max(45,Math.round(refHp*1.3)):45;
+ return {hp,attack,cap,level,grade};
+}
+function computeAdjustedBossHp(boss,_partiesByRole,roles,modeBal=null){
+ const mode=(roles||[]).length>1?'cooperative':'solo';
+ return computeRaidBossStats(boss,mode,roles,modeBal||battleRaidBalance(boss,mode,roles)).hp;
 }
 function activeMon(role){const p=battle?.players?.[role];if(p?.party?.length){return p.party[p.activeIndex||0]||p.party[0]}return battle?.team?.[role]||null}
 function swapPartyMon(role,idx){
@@ -3087,10 +3136,10 @@ async function startRaid(){const roles=raidRoles(),mode=raidMode();if(busy||!pre
  }
  if(!root||session!==ticket)return;
  if(roles.every(r=>partiesByRole[r].every(m=>effectiveness(m.moves[0].type,boss.types)===0))){busy=false;ready={};alert('보스에게 공격이 통하지 않아요. 상성이 좋은 몬스터로 바꿔 주세요.');renderLobby();return}
- const modeBal=effectiveRaidBalance(mode,roles);
- const adjustedHp=computeAdjustedBossHp(boss,partiesByRole,roles),battleBoss={...boss,hp:adjustedHp,stars:perceivedBossStars(boss,mode,modeBal)};
- const cScale=counterScaleFor(roles)*modeBal.counterScale,firstMs=Math.round(boss.first*cScale),intervalMs=Math.round(boss.interval*cScale),now=Date.now();
- battle={id:uid(),roles,mode,modeBal,secretRoom:!!boss.secretRoom,minCorrect:boss.secretRoom?4:3,boss:battleBoss,hp:adjustedHp,team:Object.fromEntries(roles.map(r=>[r,partiesByRole[r][0]])),players:{},study:{},spokenTypes:new Set(),last:null,phase:'battle',comboCount:0,firstMs,intervalMs,untilAttack:firstMs,lastTick:now,attackCount:0,weakenNext:false};
+ const modeBal=battleRaidBalance(boss,mode,roles),fixedBossStats=computeRaidBossStats(boss,mode,roles,modeBal),grade=fixedBossStats.grade;
+ const adjustedHp=fixedBossStats.hp,battleBoss={...boss,baseHp:boss.baseHp??boss.hp,baseAttack:boss.baseAttack??boss.attack,hp:adjustedHp,attack:fixedBossStats.attack,stars:perceivedBossStars(boss,mode)};
+ const {firstMs,intervalMs}=raidBattleTiming(boss,mode,roles,modeBal),now=Date.now();
+ battle={id:uid(),roles,mode,modeBal,grade,fixedBossStats,secretRoom:!!boss.secretRoom,minCorrect:boss.secretRoom?4:3,boss:battleBoss,hp:adjustedHp,team:Object.fromEntries(roles.map(r=>[r,partiesByRole[r][0]])),players:{},study:{},spokenTypes:new Set(),last:null,phase:'battle',comboCount:0,firstMs,intervalMs,untilAttack:firstMs,lastTick:now,attackCount:0,weakenNext:false};
  for(const r of roles){const lead=partiesByRole[r][0];battle.players[r]={correct:0,energy:trainerBenefits(profile(r).level).energy,party:partiesByRole[r],activeIndex:0,hp:lead.hp,maxHp:lead.maxHp,streak:0,input:'',q:freshQuestion(r,null,mode),qAt:now,locked:false,feedback:'',capture:0,wrong:0,recogFail:0,recogUncertain:0,keyGroup:0}}
  busy=false;sound(battle.secretRoom?'vault':'special');renderBattle();startAttacks();maybeAutoSpeak(roles[0]);
  }catch(e){if(root&&session===ticket){busy=false;ready={};alert('레이드 준비 실패: '+(e.message||'인터넷 연결 확인'));renderLobby()}}}
@@ -3139,7 +3188,22 @@ function flyAttack(from,to,label,move,type,special,onImpact,extraFx=false){const
 function playerImage(role){return root?.querySelector('[data-player="'+role+'"] .raidPlayerHead .raidArt')}
 function bossImage(){return root?.querySelector('.raidBoss>.raidArt')}
 function updateLife(role){const p=battle.players[role],card=root?.querySelector('[data-player="'+role+'"]');if(card){card.querySelector('.raidPlayerHPFill').style.width=(100*p.hp/p.maxHp)+'%';card.querySelector('.raidPlayerHPText').textContent='♥ '+p.hp+'/'+p.maxHp;card.classList.toggle('raidLowHP',p.hp/p.maxHp<=.25)}}
-function bossAttack(){if(!battle||battle.phase!=='battle'||battle.finishing||battle.counterPending)return;const current=battle;current.counterPending=true;const t=battle.boss.types[battle.attackCount++%battle.boss.types.length],hits=[];let finished=0;const boss=root?.querySelector('.raidBossEffect');if(boss)boss.textContent=(types[t]||t)+' 반격!';const roles=battleRoles(),modeBal=current.modeBal||effectiveRaidBalance(current.mode||(roles.length===1?'solo':'cooperative'),roles),atkScale=(modeBal.bossAttackScale||1)*(current.secretRoom?1.08:1);for(const role of roles){const p=current.players[role],m=activeMon(role),mult=effectiveness(t,m.types),partyCount=p.party?.length||1,partyScale=partyCount>=3?1:partyCount===2?0.86:0.72,dmg=mult===0?0:Math.min(45,Math.max(1,Math.round(((current.boss.attack||9)+Math.min(3,Math.floor(current.attackCount/3)))*mult*partyScale*atkScale)));flyAttack(bossImage(),playerImage(role),'✦',(types[t]||t)+' 반격',t,false,color=>{if(current.finishing||current.hp===0)return;p.hp=Math.max(0,p.hp-dmg);if(p.party?.length){const slot=p.party[p.activeIndex||0];if(slot)slot.hp=p.hp;if(p.hp<=0&&slot){slot.fainted=true;const nextIdx=p.party.findIndex(x=>!x.fainted&&x.hp>0);if(nextIdx>=0){p.activeIndex=nextIdx;const nextMon=p.party[nextIdx];current.team[role]=nextMon;p.hp=nextMon.hp;p.maxHp=nextMon.maxHp;p.feedback=slot.name+' 기절! '+nextMon.name+' 출전!';hits.push(NAMES[role]+' '+slot.name+'→'+nextMon.name);refreshPlayer(role,false)}else{hits.push(NAMES[role]+' 전원 기절!')}}else{const reason=mult===0?immunityReason(t,m.types):'';hits.push(NAMES[role]+(dmg?' −'+dmg+' (×'+mult+')':' 방어 성공! '+(reason||'면역')))}}else{const reason=mult===0?immunityReason(t,m.types):'';hits.push(NAMES[role]+(dmg?' −'+dmg+' (×'+mult+')':' 방어 성공! '+(reason||'면역')))}updateLife(role);floatHit(playerImage(role),color,dmg?'−'+dmg:'방어!');sound('hit');if(++finished===roles.length){current.counterPending=false;current.effect=(types[t]||t)+' 반격! '+hits.join(' · ');if(boss?.isConnected)boss.textContent=current.effect;const teamDead=r=>{const pl=current.players[r];return pl.party?.length?pl.party.every(x=>x.fainted||x.hp<=0):pl.hp<=0};if(roles.some(teamDead)){current.phase='failed';stopRaidAiChecks();stopAttacks();flushStudy(current);awardTraining(false);setTimeout(()=>{if(battle===current&&current.phase==='failed')renderFailure()},450)}}})}}
+function raidCounterDamage(current,role,type,mon,p){
+ const roles=current.roles||ROLES,mode=current.mode||(roles.length===1?'solo':'cooperative'),modeBal=current.modeBal||effectiveRaidBalance(mode,roles);
+ const mult=effectiveness(type,mon.types);if(mult===0)return 0;
+ // A raid never changes its base attack based on the selected mon, its HP, or number of reserves.
+ // Type resistance/weakness and the time-based boss ramp are the only combat-dependent modifiers.
+ const fixed=current.fixedBossStats||(current.grade?computeRaidBossStats(current.boss,mode,roles,modeBal):null);
+ if(fixed){
+  const ramp=fixed.grade.counterRef?1+Math.min(.75,Math.max(0,Math.floor((current.attackCount-1)/3))*.15):1;
+  const raw=fixed.attack*ramp+Math.min(3,Math.floor(current.attackCount/3));
+  return Math.min(fixed.cap,Math.max(1,Math.round(raw*mult)));
+ }
+ // Compatibility with pre-V135 battle fixtures (live raids always have fixedBossStats).
+ const count=p.party?.length||1,partyScale=count>=3?1:count===2?.86:.72,atkScale=(modeBal.bossAttackScale||1)*(current.secretRoom?1.08:1);
+ return Math.min(45,Math.max(1,Math.round(((current.boss.attack||9)+Math.min(3,Math.floor(current.attackCount/3)))*mult*partyScale*atkScale)));
+}
+function bossAttack(){if(!battle||battle.phase!=='battle'||battle.finishing||battle.counterPending)return;const current=battle;current.counterPending=true;const t=battle.boss.types[battle.attackCount++%battle.boss.types.length],hits=[];let finished=0;const boss=root?.querySelector('.raidBossEffect');if(boss)boss.textContent=(types[t]||t)+' 반격!';const roles=battleRoles();for(const role of roles){const p=current.players[role],m=activeMon(role),mult=effectiveness(t,m.types),dmg=raidCounterDamage(current,role,t,m,p);flyAttack(bossImage(),playerImage(role),'✦',(types[t]||t)+' 반격',t,false,color=>{if(current.finishing||current.hp===0)return;p.hp=Math.max(0,p.hp-dmg);if(p.party?.length){const slot=p.party[p.activeIndex||0];if(slot)slot.hp=p.hp;if(p.hp<=0&&slot){slot.fainted=true;const nextIdx=p.party.findIndex(x=>!x.fainted&&x.hp>0);if(nextIdx>=0){p.activeIndex=nextIdx;const nextMon=p.party[nextIdx];current.team[role]=nextMon;p.hp=nextMon.hp;p.maxHp=nextMon.maxHp;p.feedback=slot.name+' 기절! '+nextMon.name+' 출전!';hits.push(NAMES[role]+' '+slot.name+'→'+nextMon.name);refreshPlayer(role,false)}else{hits.push(NAMES[role]+' 전원 기절!')}}else{const reason=mult===0?immunityReason(t,m.types):'';hits.push(NAMES[role]+(dmg?' −'+dmg+' (×'+mult+')':' 방어 성공! '+(reason||'면역')))}}else{const reason=mult===0?immunityReason(t,m.types):'';hits.push(NAMES[role]+(dmg?' −'+dmg+' (×'+mult+')':' 방어 성공! '+(reason||'면역')))}updateLife(role);floatHit(playerImage(role),color,dmg?'−'+dmg:'방어!');sound('hit');if(++finished===roles.length){current.counterPending=false;current.effect=(types[t]||t)+' 반격! '+hits.join(' · ');if(boss?.isConnected)boss.textContent=current.effect;const teamDead=r=>{const pl=current.players[r];return pl.party?.length?pl.party.every(x=>x.fainted||x.hp<=0):pl.hp<=0};if(roles.some(teamDead)){current.phase='failed';stopRaidAiChecks();stopAttacks();flushStudy(current);awardTraining(false);setTimeout(()=>{if(battle===current&&current.phase==='failed')renderFailure()},450)}}})}}
 
 function renderFailure(){stopRaidAiChecks();clearFxArtifacts();const boss=battle.boss,body=shell('레이드 실패');body.append($r('h2','','체력이 모두 떨어졌어요!'),art(boss,{lazy:false}),$r('p','',battleRoles().map(r=>NAMES[r]+' ♥ '+battle.players[r].hp+'/'+battle.players[r].maxHp+(battle.players[r].trainingXp?' · 출전 경험치 +'+battle.players[r].trainingXp:'')).join(' · ')),button('다시 도전',()=>{battle=null;previewBoss=boss;raidSelecting=true;selected={};ready={};renderLobby()},'raidPrimary'),button('레이드 메뉴',()=>{battle=null;raidSelecting=false;renderLobby()}));body.classList.add('raidFailure');root.append(body)}
 function drawJamoWord(q,p,inlineInk=null){const wrap=$r('div','raidWord');let slot=null;for(const [i,ch] of [...q.word].entries()){if(i!==q.target){wrap.append($r('div','raidFullSyllable',ch));continue}const grid=$r('div','raidJamoGrid');grid.style.gridTemplateAreas=q.task.areas.join(' ');grid.style.gridTemplateColumns=q.task.columns;grid.style.gridTemplateRows=q.task.rows;for(const part of q.task.parts){const el=$r('span','raidJamoPart'+(part.missing?' raidJamoBlank':''),part.missing?(JOIN_KEYS[p.input]||p.input):part.text);el.style.gridArea=part.area;if(part.missing){slot=el;el.setAttribute('aria-label','빈칸');if(inlineInk){el.textContent='';el.classList.add('raidInlineBlank');el.append(inlineInk)}}grid.append(el)}wrap.append(grid)}return {wrap,update:()=>{if(slot&&!inlineInk)slot.textContent=JOIN_KEYS[p.input]||p.input}}}

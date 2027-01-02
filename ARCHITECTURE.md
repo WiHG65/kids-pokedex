@@ -11,7 +11,7 @@ ChatGPT와 Antigravity를 번갈아 사용해도 중복 구현 없이 일관된 
 |---|---|---|
 | `index.html` | 기본 도감, 검색·음성, AI 질문, 카메라 스캔, 퀴즈, 손글씨·그림자 포획, 게임 메뉴, 전역 헬퍼(`get`, `catchImage`, `getDexToken`, `ko`, `types`, `attackChart` 등) | 초기 로드 |
 | `raid.css` | 레이드·분리 패널·출전 카드·3마리 파티·비밀 전설의 방 포털·부모 설정(8영역 아코디언·미리보기)·AI 일일 분석 모달·V133 비전체화면 대응 반응형 스타일 | 초기 로드 (`?v=134`) |
-| `raid.js` | 레이드 핵심 엔진 (`<script defer src="raid.js?v=134">`) | HTML 파싱 직후 지연 실행 |
+| `raid.js` | 레이드 핵심 엔진 (`<script defer src="raid.js?v=135">`) | HTML 파싱 직후 지연 실행 |
 | `js/ai-analysis.js` | Gemini AI 일일 맞춤 학습 분석 UMD 모듈 (`window.PokedexAiAnalysis` / Node `module.exports`) | **엄빠 설정 진입 시 동적 로드** (`?v=134`) |
 | `mobile/prepare.mjs` | 수동 Android APK 빌드용 웹 자산 번들링 (`js/ai-analysis.js` 포함) | 수동 APK 빌드 시 |
 | `cloud-backup/worker.js` | 기존 Cloudflare KV 백업/레이드 이벤트 및 D1 간편 로그인 API | 서버 (V134 무변경) |
@@ -40,7 +40,7 @@ ChatGPT와 Antigravity를 번갈아 사용해도 중복 구현 없이 일관된 
 2. `raid.js` (`defer` 적용)
    - HTML 파싱 직후 실행되며 `window.FamilyRaid` (`deviceMode`, `deviceKind`, `raidTitle`, `activeRole`, `parentMode`, `openSettings`, `open`, `openCollection`, `offerLegacy`, `collectionFor`, `itemsFor`, `keysFor`, `teamKeys`, `captureFor`, `spendFor`, `legacyCaught`, `legacyEvolved`, `project`, `validEvent`, `question`, `effectiveness`)를 등록하고 `#familyAccount` 클릭을 연결.
 3. `js/ai-analysis.js` (지연 로드)
-   - 엄빠 설정(`renderSettings`)을 열었을 때만 `loadAiAnalysisModule()`이 `<script async src="js/ai-analysis.js?v=134">`를 주입.
+   - 엄빠 설정(`renderSettings`)을 열었을 때만 `loadAiAnalysisModule()`이 `<script async src="js/ai-analysis.js?v=135">`를 주입.
    - 제공 전역: `window.PokedexAiAnalysis` (`kstParts`, `getCachedAnalysis`, `markPopupShown`, `buildAiAnalysisPayload`, `validateAiAnalysisResponse`, `runDailyAnalysis`, `_resetInFlightForTest`).
 
 ---
@@ -55,7 +55,7 @@ ChatGPT와 Antigravity를 번갈아 사용해도 중복 구현 없이 일관된 
 | 아이별 이벤트 스냅샷 | `eventsSnapshotFor(role)` | 역할별 1개 | `STORE` 및 `STORE:<role>:*` 원문 변경 감지(직접 수정 포함) |
 | 프로필 / 통계 / 추천 | `profileCache[role]` (내부 `study.byTypeStage`) | 역할별 1개 | `snap.rev` 불일치 |
 | 아이별 학습 설정 | `roleConfigCache[role]` | 역할별 1개 | `settingsRaw`, `snap.rev`, 또는 `recommendedAgeStage(role)`(생일 변경) 불일치 |
-| 1인·2인 레이드 밸런스 | `raidBalanceCache` | 모드+역할 리비전 키 | `invalidateRoleCache()` 시 초기화 |
+| 1인·2인 레이드 밸런스 | `raidBalanceCache` | 모드+역할 리비전 키, 별 등급별 별도 키 | `invalidateRoleCache()` 시 초기화 |
 | 손글씨 벡터 템플릿 | `inkTemplateCache` | **220개** FIFO | 상한 초과 시 가장 오래된 키 제거 |
 | 실패한 이미지 URL | `failedArtUrls` | 세션 메모리 | 공식 일러스트 ↔ 96×96 스프라이트 폴백 후 중복 재요청 차단 |
 | 부모 설정 아코디언 | `.raidSubjectAccordion` | 펼칠 때만 DOM 생성 | `acc.open && acc.dataset.populated !== '1'` |
@@ -80,11 +80,16 @@ ChatGPT와 Antigravity를 번갈아 사용해도 중복 구현 없이 일관된 
 
 ## 5. GitHub Pages 및 수동 Android APK 호환성
 
-- 모든 웹 자산 버전은 5곳을 일치시킨다: `index.html`의 `data-layout-version="134"`, `raid.css?v=134`, `raid.js?v=134`, `raid.js`의 `APP_VERSION=134`, 동적 로드 `js/ai-analysis.js?v=134`.
+- 모든 웹 자산 버전은 5곳을 일치시킨다: `index.html`의 `data-layout-version="135"`, `raid.css?v=135`, `raid.js?v=135`, `raid.js`의 `APP_VERSION=135`, 동적 로드 `js/ai-analysis.js?v=135`.
 - `js/` 아래 신규 스크립트를 추가할 때는 `mobile/prepare.mjs`의 번들 복사 목록에도 함께 추가한다.
 - GitHub Pages는 `main` push 시 자동 배포(`pages-build-deployment`)되며, Android APK는 기존 수동 GitHub Actions 워크플로를 유지한다.
 
 ---
+
+### V135 전투 난이도 계약
+
+- `computeRaidBossStats(boss, mode, roles, modeBal)`: 보스 자체·별 등급·트레이너/팀 레벨·관리자 설정만으로 HP 및 기본 반격 공격력 결정, 출전 개체 정보 입력 금지. `raidBattleTiming`은 기존 아이별 반격 간격과 별 등급 조합. 전투 시작 시 `fixedBossStats` 고정. `baseHp/baseAttack`으로 재도전 시 중복 보정 금지.
+- `raidStarBalance`: `{solo:{3:{bossHpScale:1.3}}, cooperative:{2:{counterScale:1.15}}}` 모드·별·필드 단위 LWW 병합. 기존 `raidBalance` 공통 설정과 결합, 상한/하한 검증. 비밀 방은 기존 공통 설정만 사용. 엄빠 저장은 아이별 기존 동기화 이벤트, 추가 자동 조회 없음.
 
 ## 6. 새 기능 추가 전 기존 모듈 재사용 점검 체크리스트
 

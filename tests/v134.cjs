@@ -11,9 +11,10 @@ const prepareMjs=fs.readFileSync('mobile/prepare.mjs','utf8');
 const jamoCode=html.slice(html.indexOf('const CATCH_JAMO_INITIAL'),html.indexOf('function normalizeCatchJamo'));
 
 // 1. Version, cache consistency, shared docs, and mobile packaging
-assert.equal(html.match(/data-layout-version="(\d+)"/)?.[1],'134','data-layout-version must be 134');
-assert(html.includes('href="raid.css?v=134"'),'raid.css?v=134 mismatch');
-assert(html.includes('src="raid.js?v=134"'),'raid.js?v=134 mismatch');
+const currentVersion=Number(html.match(/data-layout-version="(\d+)"/)?.[1]);
+assert(currentVersion>=134,'data-layout-version must be at least 134');
+assert(html.includes('href="raid.css?v='+currentVersion+'"'),'raid.css cache version mismatch');
+assert(html.includes('src="raid.js?v='+currentVersion+'"'),'raid.js cache version mismatch');
 assert(prepareMjs.includes('ai-analysis.js'),'mobile/prepare.mjs must bundle js/ai-analysis.js');
 for(const word of ['누리과정','8개','18단계','3-1','4-3','directTrace','choiceTrace','copyModel','hintWrite','freeWrite','wordWrite','math:shape','social:emotion','art:mix']){
  assert(curriculumMd.includes(word),`CURRICULUM.md missing ${word}`);
@@ -64,7 +65,7 @@ function makeV134Client({fetcher=null,store=new Map(),aiToken='',attachAi=true}=
  // 2. 8 domains, 65 types fuzz across stages + skip non-repetition + preview parity
  {
   const C=makeV134Client(),a=C.api;
-  assert.equal(a.APP_VERSION,134);
+  assert.equal(a.APP_VERSION,currentVersion);
   assert.deepEqual(Object.keys(a.SUBJECT_NAMES),['math','hangul','english','logic','nature','safety','social','art']);
   const keys=Object.keys(a.QUESTION_CATALOG);
   assert.equal(keys.length,65,'must have 65 types across 8 domains');

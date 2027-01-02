@@ -325,12 +325,11 @@ const plain=x=>JSON.parse(JSON.stringify(x));
   const h1=a.computeAdjustedBossHp(b1,{dohu:[baseMon],minhu:[baseMon]},['dohu','minhu'])/teamAvg;
   const h2=a.computeAdjustedBossHp(b2,{dohu:[baseMon],minhu:[baseMon]},['dohu','minhu'])/teamAvg;
   const h3=a.computeAdjustedBossHp(b3,{dohu:[baseMon],minhu:[baseMon]},['dohu','minhu'])/teamAvg;
-  assert(h1>=6&&h1<=9,`easy hits ~6-8 (got ${h1.toFixed(1)})`);
-  assert(h2>=9&&h2<=13,`normal hits ~9-12 (got ${h2.toFixed(1)})`);
-  assert(h3>=14&&h3<=19,`hard hits ~14-16 (got ${h3.toFixed(1)})`);
+  assert(h1>=6&&h2>h1*1.4&&h3>h2*1.5,`V135 grades distinct (${h1.toFixed(1)}, ${h2.toFixed(1)}, ${h3.toFixed(1)})`);
+  const strongHp=a.computeAdjustedBossHp(b2,{dohu:[strongMon],minhu:[strongMon]},['dohu','minhu']);
+  assert.equal(strongHp,a.computeAdjustedBossHp(b2,{dohu:[baseMon],minhu:[baseMon]},['dohu','minhu']),'boss HP cannot depend on selected team');
   const dStrong=a.damageFor(a.raidAttackPower(a.profile('dohu').level,5,1.3,20,1.2,'legendary')*1.2,2);
-  const hitsStrong=a.computeAdjustedBossHp(b2,{dohu:[strongMon],minhu:[strongMon]},['dohu','minhu'])/dStrong;
-  assert(hitsStrong<h2*0.65,`raised super-effective party clears noticeably faster (${hitsStrong.toFixed(1)} vs ${h2.toFixed(1)})`);
+  assert(strongHp/dStrong<h2*.65,'stronger super-effective party actually clears faster without raising boss HP');
  }
 
  // 9. Raid capture: independent caught vs fled, item consumed only on throw, 3%/5% special rolls

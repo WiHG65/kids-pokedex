@@ -803,3 +803,13 @@ html[data-raid-device="shared"] #quizPanel [hidden]{display:none!important}
  .raidCopyModelBadge strong{font-size:20px}
 }
 
+
+/* V135: expandable independent star grades, no extra settings screen or network polling. */
+.raidBalanceGrade{min-width:0;border:1px solid #48677a;border-radius:10px;padding:8px;display:block}
+.raidBalanceGrade>summary{font-weight:800;color:#e6edf6;cursor:pointer;padding:5px 2px;overflow-wrap:anywhere}
+.raidBalanceGrade[data-raid-grade="1"]>summary{color:#a6f0ce}
+.raidBalanceGrade[data-raid-grade="2"]>summary{color:#f9dc91}
+.raidBalanceGrade[data-raid-grade="3"]>summary{color:#ffba9d}
+.raidBalanceGrade[open]>summary{margin-bottom:8px}
+.raidBalanceGrade .raidTuningGrid{margin:8px 0}
+.familyRaid .raidBalanceGrade>button{width:100%;white-space:normal}
